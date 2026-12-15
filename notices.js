@@ -446,7 +446,10 @@
     const inp = $("#sheetUrl");
     const url = inp ? inp.value.trim() : "";
     if (!url) return "";
-    if (!/^https?:\/\//i.test(url)) return null;
+    // https 대시보드에서는 https 웹 앱만 연결됩니다(로컬 테스트용 127.0.0.1 제외).
+    const isHttps = /^https:\/\//i.test(url);
+    const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
+    if (!isHttps && !isLocal) return null;
     return url;
   }
 
@@ -458,7 +461,7 @@
       return;
     }
     if (url === null) {
-      if (out) out.textContent = "https:// 로 시작하는 웹 앱 URL을 넣어 주세요.";
+      if (out) out.textContent = "https://script.google.com/macros/s/…/exec 형식(https)의 웹 앱 URL을 넣어 주세요.";
       return;
     }
     if (out) out.textContent = "확인 중…";
@@ -482,7 +485,7 @@
     const url = readSheetInput();
     const out = $("#sheetTestMsg");
     if (url === null) {
-      if (out) out.textContent = "https:// 로 시작하는 웹 앱 URL을 넣어 주세요.";
+      if (out) out.textContent = "https://script.google.com/macros/s/…/exec 형식(https)의 웹 앱 URL을 넣어 주세요.";
       return;
     }
     state.sheetUrl = url || "";
