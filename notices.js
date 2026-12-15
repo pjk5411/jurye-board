@@ -686,6 +686,16 @@
 
       if (t.closest("[data-nclose]")) { closeNoticeModals(); return; }
       if (t.closest("#nbArchiveBtn") || t.closest("#nbMore")) { openArchive(); return; }
+      if (t.closest("#nbSync")) {
+        // 연동 상태를 누르면 설정 > 실시간 공지 연동 탭으로 바로 이동
+        const gear = $("#btnSettings");
+        if (gear) gear.click();
+        setTimeout(() => {
+          const tab = $("#settingsTabs .tab-mini[data-stab=\"notice\"]");
+          if (tab) tab.click();
+        }, 90);
+        return;
+      }
       if (t.closest("#nbAddBtn")) { openForm(null); return; }
       if (t.closest("#nbCopyAll")) { copyAll(); return; }
       if (t.closest("#btnCopyGas")) {
