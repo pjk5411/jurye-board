@@ -195,6 +195,7 @@
         .replace(/\([0-9.,\s]*\)/g, "")
         .replace(/\([가-힣,·\s]{1,10}\)/g, "")
         .replace(/[*@#^~]/g, "")
+        .replace(/[()]/g, " ")
         .replace(/\s+/g, " ")
         .trim())
       .filter(Boolean);
