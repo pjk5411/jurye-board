@@ -403,7 +403,7 @@ table.sheet .chk-row td{background:#FBFCFE}
   .print-area .p-dept{font-weight:700}
   .print-area tr{page-break-inside:avoid}
   .print-area .p-sign{margin-top:8px;font-size:11px;color:#222}
-  .print-area .p-box{border:1px solid #777;padding:8px 9px;margin-top:6px;min-height:78px}
+  .print-area .p-box{border:1px solid #777;padding:8px 9px;margin-top:6px;min-height:64px}
   @page{size:A4;margin:8mm}
 }
 
