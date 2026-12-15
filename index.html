@@ -17,7 +17,7 @@
     <div class="brand">
       <span class="brand-logo">🏫</span>
       <div class="brand-text">
-        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">v3 테스트판</span> <span class="chip chip-leader" id="chipLeader" hidden>부장 모드</span></h1>
+        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">v4</span> <span class="chip chip-leader" id="chipLeader" hidden>부장 모드</span></h1>
         <p class="brand-sub" id="brandSub">부산광역시북부교육지원청 · 2026.3.1.~2027.2.28.</p>
       </div>
     </div>
@@ -32,10 +32,16 @@
       <button class="btn btn-icon" id="btnSettings" title="설정·데이터" aria-label="설정">⚙️</button>
     </div>
   </div>
+
+  <!-- ② 오늘의 전결·대결 라인 (부장 이상 편집 · 상단 고정) -->
+  <div class="acting-banner" id="actingBanner" hidden></div>
+
   <nav class="mode-tabs" role="tablist" aria-label="화면 전환">
     <button class="mode-tab is-active" data-mode="timeline" role="tab">📅 타임라인 뷰</button>
     <button class="mode-tab" data-mode="meeting" role="tab" data-leader-only hidden>🗂️ 부장회의 뷰</button>
     <button class="mode-tab" data-mode="sheet" role="tab">📊 구글 시트 표 뷰</button>
+    <button class="mode-tab" data-mode="forms" role="tab">🖨️ 서식함</button>
+    <button class="mode-tab" data-mode="survey" role="tab">📊 설문/취합</button>
   </nav>
 </header>
 
@@ -48,12 +54,12 @@
     <a class="ql" href="http://jurye.ms.kr" target="_blank" rel="noopener" title="주례중학교 홈페이지"><span class="ql-ic">🏫</span><span class="ql-t">주례중학교 홈페이지</span></a>
   </nav>
 
-  <!-- ① 실시간 교무 공지판 (v3) : 교직원 누구나 열람 · 부장만 작성 -->
+  <!-- ① 실시간 교무 공지판 : 전체 열람 · 부서장/교무부장만 작성 -->
   <section id="noticeBand" class="notice-band" aria-label="실시간 교무 공지">
     <div class="nb-head">
       <div class="nb-head-main">
         <h2 class="nb-h">📢 실시간 교무 공지 <span class="nb-count" id="nbTodayCnt">오늘 0건</span> <span class="nb-sync" id="nbSync" title="공유 상태">이 기기에만 저장</span></h2>
-        <p class="nb-sub">결재라인·보결·단축수업·외부강사·행사 — 첨부파일 열지 않고 본문까지 바로, 쿨메신저 한 줄 복사</p>
+        <p class="nb-sub">결재라인·보결·단축수업·외부강사·행사 — 첨부파일 열지 않고 본문까지 바로, 쿨메신저 한 줄 복사 · A4 1장 인쇄</p>
       </div>
       <div class="nb-tools">
         <button class="btn btn-soft" id="nbCopyAll" title="화면에 보이는 공지를 쿨메신저 1줄 형식으로 모두 복사">📋 공지 전체 1줄 복사</button>
@@ -116,6 +122,16 @@
     </div>
     <div id="sheet" class="sheet-wrap"></div>
   </section>
+
+  <!-- ④-1 서식함 (교무기획부) -->
+  <section id="view-forms" class="view" hidden>
+    <div id="formsView" class="forms-view"></div>
+  </section>
+
+  <!-- ④-2 설문 / 취합 -->
+  <section id="view-survey" class="view" hidden>
+    <div id="surveyView" class="survey-view"></div>
+  </section>
 </main>
 
 <footer class="foot">
@@ -123,7 +139,9 @@
   <span class="dot">·</span>
   <span>계획서에 표기된 이름은 ○○로 가려져 있어 그대로 옮겼습니다. 설정에서 내 이름·내 부서를 정하면 '내 업무'가 모입니다.</span>
   <span class="dot">·</span>
-  <span>교무 공지: 부장 모드에서 등록 · 구글 시트(Apps Script)를 연결하면 전 직원이 같은 공지를 60초 안에 받아 봅니다.</span>
+  <span>권한은 주소로만 구분합니다(PIN 없음). 일반 <b>/jurye-board/</b> · 교무부장 <b>?mode=leader</b> · 부서장 <b>?dept=부서명</b></span>
+  <span class="dot">·</span>
+  <span>교무 공지·설문·취합: 구글 시트(Apps Script)를 연결하면 전 직원이 같은 내용을 60초 안에 받아 봅니다.</span>
 </footer>
 </div>
 
@@ -178,6 +196,7 @@
     <h2>설정 · 데이터</h2>
     <div class="tabs-mini" id="settingsTabs">
       <button class="tab-mini is-active" data-stab="basic">기본</button>
+      <button class="tab-mini" data-stab="roster">교원 명단</button>
       <button class="tab-mini" data-stab="notice">실시간 공지 연동</button>
       <button class="tab-mini" data-stab="import">구글 시트 가져오기</button>
       <button class="tab-mini" data-stab="backup">백업 · 복원</button>
@@ -193,16 +212,37 @@
         <label>내 이름 <input type="text" id="sMyName" maxlength="20" placeholder="예) 박재국 (목록에 없으면 직접 입력)"></label>
       </div>
       <p class="hint">내 부서·내 이름을 정해 두면 맨 위 브리핑에 <b>이번 주 내 업무</b>와 <b>D-7 마감</b>이 먼저 모입니다. 이름은 이 브라우저에만 저장됩니다.</p>
-      <label class="switch-row"><input type="checkbox" id="sLeader"> <b>부장 모드</b> — 부장회의 뷰·회의자료 인쇄를 보여 줍니다</label>
-      <p class="hint">기본 화면은 <b>타임라인 뷰·시트 표 뷰</b>만 나오는 일반 교직원용입니다. 주소 끝에 <b>?mode=leader</b>를 붙여 열어도 부장 모드로 열립니다.</p>
+
+      <div class="role-box" id="roleBox">
+        <div class="role-head"><b>현재 권한</b> <span class="role-pill" id="sRoleLabel">—</span></div>
+        <p class="hint">권한은 <b>주소로만</b> 정해집니다(PIN·비밀번호 없음). 교직원에게는 아래 주소를 그대로 알려 주세요.</p>
+        <ul class="role-list">
+          <li><b>일반 교직원</b> — 열람·검색·복사·A4 인쇄·설문 응답 <span class="mono" id="roleUrlStaff"></span></li>
+          <li><b>교무부장(총괄)</b> — 전체 부서 공지·서식·설문·취합 작성/수정/삭제 + 부장회의 뷰 <span class="mono" id="roleUrlLeader"></span></li>
+          <li><b>부서장</b> — 본인 부서만 작성/수정 + 부장회의 뷰 열람 <span class="mono" id="roleUrlDept"></span></li>
+        </ul>
+        <div class="row-btns" id="roleLinks"></div>
+      </div>
+
       <div class="row-btns">
         <button class="btn btn-ghost" id="btnResetCustom">추가·수정한 일정만 지우기</button>
         <button class="btn btn-danger-ghost" id="btnResetAll">이 브라우저 저장값 전체 초기화</button>
       </div>
     </div>
 
+    <div class="stab" data-stab="roster">
+      <p class="hint">설문 응답·미제출자 확인에 쓰는 <b>교원 명단</b>입니다. 한 줄에 한 명씩 적어 주세요. (기본값은 24명 샘플이라 실제 명단으로 바꿔 주세요)</p>
+      <label>교원 명단 <textarea id="rosterArea" rows="12" spellcheck="false" placeholder="한 줄에 한 명"></textarea></label>
+      <div class="row-btns">
+        <button class="btn btn-primary" id="btnRosterSave">명단 저장</button>
+        <button class="btn btn-ghost" id="btnRosterReset">샘플 24명으로 되돌리기</button>
+        <span class="hint" id="rosterMsg"></span>
+      </div>
+      <p class="hint">이 명단은 <b>이 브라우저</b>와, 시트를 연결한 경우 <b>구글 시트(kv 탭)</b>에 함께 저장됩니다. 개인 휴대폰 번호 등은 넣지 마세요.</p>
+    </div>
+
     <div class="stab" data-stab="notice">
-      <p class="hint">공지를 <b>전 교직원 PC·모바일에 실시간 공유</b>하려면 구글 시트 하나를 서버처럼 씁니다. 외부 유료 서버가 필요 없고, 구글 계정만 있으면 5분이면 끝납니다. 지금 상태: <b id="sheetStatus">미연동 — 이 브라우저(localStorage)에만 저장 중</b></p>
+      <p class="hint">공지·설문·취합을 <b>전 교직원 PC·모바일에 실시간 공유</b>하려면 구글 시트 하나를 서버처럼 씁니다. 외부 유료 서버가 필요 없고, 구글 계정만 있으면 5분이면 끝납니다. 지금 상태: <b id="sheetStatus">미연동 — 이 브라우저(localStorage)에만 저장 중</b></p>
       <ol class="nb-steps">
         <li><b>구글 시트 만들기</b> — <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> 로 새 스프레드시트를 열고 이름을 <b>주례중 교무공지</b>로 저장합니다.</li>
         <li><b>Apps Script 붙여넣기</b> — 시트에서 <b>확장 프로그램 → Apps Script</b>를 열고, 아래 <b>코드 복사</b>를 눌러 코드 창에 그대로 붙여넣은 뒤 저장(Ctrl+S)합니다.</li>
@@ -222,7 +262,7 @@
         <button class="btn btn-danger-ghost" id="btnSheetClear">연결 해제</button>
       </div>
       <p class="hint" id="sheetTestMsg"></p>
-      <p class="hint">공유 링크에 <b>?sheet=웹앱URL</b>을 붙이면 그 브라우저도 자동으로 같은 공지판을 봅니다. 예) <span class="mono">…/jurye-board/?sheet=https%3A%2F%2Fscript.google.com%2F…%2Fexec</span><br>시트를 고친 뒤에는 <b>배포 → 배포 관리 → 수정 → 새 버전</b>으로 다시 배포해야 코드 변경이 반영됩니다.</p>
+      <p class="hint">v4 코드는 공지뿐 아니라 <b>설문 응답·취합 진행·교원 명단·대결 라인·서식 링크</b>까지 시트의 <b>kv 탭</b>에 함께 저장합니다. 공유 링크에 <b>?sheet=웹앱URL</b>을 붙이면 그 브라우저도 자동으로 같은 내용을 봅니다.<br>시트를 고친 뒤에는 <b>배포 → 배포 관리 → 수정 → 새 버전</b>으로 다시 배포해야 코드 변경이 반영됩니다.</p>
     </div>
 
     <div class="stab" data-stab="import">
@@ -248,7 +288,7 @@
     </div>
 
     <div class="stab" data-stab="backup">
-      <p class="hint">추가·수정·가져온 일정과 회의 메모를 JSON 한 파일로 내려받거나 되살립니다.</p>
+      <p class="hint">추가·수정·가져온 일정과 회의 메모, 설문·취합·명단·대결 라인을 JSON 한 파일로 내려받거나 되살립니다.</p>
       <div class="row-btns">
         <button class="btn btn-soft" id="btnBackup">⬇ JSON 백업</button>
         <label class="btn btn-soft file-btn">⬆ JSON 복원<input type="file" id="restoreInput" accept=".json" hidden></label>
@@ -266,7 +306,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<!-- 공지 작성·수정 (부장 모드 전용) -->
+<!-- 공지 작성·수정 (부서장 이상) -->
 <div class="modal" id="modalNotice" hidden>
   <div class="modal-back" data-nclose></div>
   <form class="modal-card" id="noticeForm">
@@ -275,6 +315,9 @@
       <label>공지 날짜 <input type="date" id="nfDate" required></label>
       <label>작성(부서·이름) <input type="text" id="nfAuthor" maxlength="30" placeholder="예) 교무기획부"></label>
     </div>
+    <label>담당 부서 <span class="hint" id="nfDeptHint">(권한·수정 범위의 기준)</span>
+      <select id="nfDept"></select>
+    </label>
     <fieldset class="dept-field nb-catfield">
       <legend>카테고리 <span class="hint">(하나 선택 · 없는 태그는 오른쪽에 직접 입력)</span></legend>
       <div id="nfCats" class="dept-check"></div>
@@ -283,6 +326,20 @@
     <label>제목 <input type="text" id="nfTitle" required maxlength="70" placeholder="예) 3교시 보결 배정 — 2학년 3반 과학"></label>
     <label>핵심 내용 <textarea id="nfBody" rows="4" maxlength="600" required placeholder="첨부파일을 열지 않아도 바로 읽히게 핵심만 적어 주세요.&#10;예) 12.15(화) 3교시 2학년 3반 과학은 1학년 2반 담임 선생님이 들어갑니다."></textarea></label>
     <label class="switch-row"><input type="checkbox" id="nfUrgent"> <b>긴급</b> — 공지판 맨 위에 고정하고 빨간 배지로 표시</label>
+
+    <fieldset class="dept-field form-attach">
+      <legend>🖨️ 첨부 서식 (공지 카드에 ‘완성본 A4 인쇄’ 버튼이 생깁니다)</legend>
+      <label class="form-pick">서식 선택
+        <select id="nfFormType">
+          <option value="">첨부 안 함</option>
+          <option value="shortday">단축수업 시정표 (정상 / 5분단축 / 10분단축 / 커스텀)</option>
+          <option value="exam">정기고사 일정·과목표 (1~3일차 교시별 과목 + 시정)</option>
+          <option value="event">교내 행사 당일 운영표 (변경 시정 + 역할·동선)</option>
+        </select>
+      </label>
+      <div id="nfFormFields" class="nf-form-fields"></div>
+    </fieldset>
+
     <p class="hint" id="nfMsg"></p>
     <div class="modal-actions">
       <button type="button" class="btn btn-danger-ghost" id="nfDelete" hidden>삭제</button>
@@ -318,13 +375,101 @@
   </div>
 </div>
 
+<!-- 설문 만들기/수정 -->
+<div class="modal" id="modalSurvey" hidden>
+  <div class="modal-back" data-sclose></div>
+  <form class="modal-card" id="surveyForm">
+    <h2 id="surveyModalTitle">설문 올리기</h2>
+    <label>설문 제목 <input type="text" id="svTitle" required maxlength="80" placeholder="예) 신학기 교직원 워크숍 참석 여부"></label>
+    <label>선택지 <span class="hint">(한 줄에 하나 · 예: 참석 / 불참 / 조퇴)</span>
+      <textarea id="svOptions" rows="3" required placeholder="참석&#10;불참&#10;조퇴(오전만)"></textarea>
+    </label>
+    <div class="grid2">
+      <label>마감일 <input type="date" id="svDue" required></label>
+      <label>안내 문구 <input type="text" id="svNote" maxlength="120" placeholder="예) 12.26(토) 09:00 본관 강당"></label>
+    </div>
+    <p class="hint">교직원은 <b>자기 이름을 고르고 선택지 1번 클릭</b>으로 응답합니다. 부서장·교무부장 화면에서는 완료·미제출자가 실시간 집계됩니다.</p>
+    <p class="form-msg" id="svMsg"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-danger-ghost" id="svDelete" hidden>삭제</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-sclose>취소</button>
+      <button type="submit" class="btn btn-primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- 취합 만들기/수정 -->
+<div class="modal" id="modalCollect" hidden>
+  <div class="modal-back" data-cclose></div>
+  <form class="modal-card" id="collectForm">
+    <h2 id="collectModalTitle">취합 건 만들기</h2>
+    <label>취합 제목 <input type="text" id="clTitle" required maxlength="80" placeholder="예) 2027학년도 교육계획서 부서별 원고"></label>
+    <div class="grid2">
+      <label>제출 형식 <input type="text" id="clFmt" maxlength="40" placeholder="예) .hwpx · .pptx · 캔바 링크"></label>
+      <label>마감일 <input type="date" id="clDue"></label>
+    </div>
+    <label>구글 드라이브 공유 폴더 링크 <input type="text" id="clDrive" placeholder="https://drive.google.com/drive/folders/…" autocomplete="off" spellcheck="false"></label>
+    <label>안내·메모 <input type="text" id="clNote" maxlength="160" placeholder="예) 파일명 2027_부서명_교육계획서.hwpx 로 올려 주세요."></label>
+    <p class="hint">부서별 <b>제출 완료 ✅ / 미제출 ⏳</b> 상태가 한눈에 보이고, 부서장은 자기 부서 칸만 바꿀 수 있습니다.</p>
+    <p class="form-msg" id="clMsg"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-danger-ghost" id="clDelete" hidden>삭제</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-cclose>취소</button>
+      <button type="submit" class="btn btn-primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- 대결·결재라인 편집 (교무부장) -->
+<div class="modal" id="modalActing" hidden>
+  <div class="modal-back" data-aclose></div>
+  <form class="modal-card" id="actingForm">
+    <h2>🖊️ 오늘의 전결·대결 라인</h2>
+    <p class="hint">맨 위에 고정 표시됩니다. 교장·교감 출장/연가가 있을 때만 켜 두세요. (편집은 교무부장 <span class="mono">?mode=leader</span>만)</p>
+    <label class="switch-row"><input type="checkbox" id="acOn"> <b>배너 표시</b></label>
+    <div class="grid2">
+      <label>기준 날짜 <input type="date" id="acDate"></label>
+      <label>안내 문구 <input type="text" id="acNote" maxlength="90" placeholder="예) 급한 문서는 교무기획부 확인 후 올려 주세요."></label>
+    </div>
+    <fieldset class="dept-field">
+      <legend>라인 (부재자 → 대결자)</legend>
+      <div class="acting-rows" id="acRows"></div>
+      <button type="button" class="btn btn-soft" id="acAddRow">＋ 줄 추가</button>
+    </fieldset>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-aclose>취소</button>
+      <button type="submit" class="btn btn-primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- A4 인쇄 미리보기 (포스터) -->
+<div class="modal" id="modalPoster" hidden>
+  <div class="modal-back" data-pclose></div>
+  <div class="modal-card poster-modal">
+    <h2 id="posterTitle">🖨️ A4 1장 인쇄 미리보기</h2>
+    <p class="hint" id="posterHint">웹 UI 없이 교실 게시용으로만 나옵니다. [인쇄 / PDF 저장]을 누르면 브라우저 인쇄 창이 열립니다.</p>
+    <div class="poster-scroll"><div class="poster-scaler" id="posterScaler"><div class="poster-preview" id="posterPreview"></div></div></div>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-pclose>닫기</button>
+      <button type="button" class="btn btn-primary" id="btnPosterPrint">🖨️ 인쇄 / PDF 저장</button>
+    </div>
+  </div>
+</div>
+
 <!-- 인쇄용 -->
 <div id="printArea" class="print-area" aria-hidden="true"></div>
 
 <script src="data/jurye2026.js"></script>
 <script src="data/notices.js"></script>
 <script src="data/appsscript.js"></script>
+<script src="data/v4data.js"></script>
 <script src="app.js"></script>
 <script src="notices.js"></script>
+<script src="v4.js"></script>
 </body>
 </html>

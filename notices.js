@@ -1,8 +1,10 @@
-/* 주례중 스마트 학사·부장회의 대시보드 v3 — 실시간 교무 공지판 (notices.js)
- * · 교직원 URL: 읽기 · 검색 · 쿨메신저 복사만
- * · 부장 모드(?mode=leader 또는 설정 스위치): 작성 · 수정 · 삭제
+/* 주례중 스마트 학사·부장회의 대시보드 v4 — 실시간 교무 공지판 (notices.js)
+ * · 일반 교직원 URL: 읽기 · 검색 · 쿨메신저 복사 · A4 1장 포스터 인쇄만
+ * · ?dept=부서명 : 그 부서 공지만 작성 · 수정 · 삭제 (부서 자동 고정)
+ * · ?mode=leader : 전체 부서 작성 · 수정 · 삭제
  * · 구글 Apps Script 웹앱(JSON GET/POST)이 연결되면 전 직원 실시간 공유,
  *   연결 전·오프라인에서는 localStorage 캐시로 동작합니다.
+ *   v4부터 설문·취합·명단·대결라인은 시트의 kv 탭으로 함께 동기화합니다.
  */
 (function () {
   "use strict";
@@ -14,6 +16,7 @@
     cache: "jurye.notices.v1",
     sheet: "jurye.sheet.v1",
     pending: "jurye.noticePending.v1",
+    kvPending: "jurye.kvPending.v1",
     settings: "jurye.settings.v1",
   };
   const PRESET = ["결재라인", "보결", "단축수업", "외부강사", "행사", "일반"];
@@ -67,6 +70,7 @@
     syncErr: "",
     lastSync: 0,
     pending: [],
+    kvPending: [],
     q: "",
     cat: "",
     period: "",
@@ -80,6 +84,15 @@
     n = n || {};
     const created = String(n.createdAt || "") || new Date().toISOString();
     const cat = String(n.category == null ? "" : n.category).trim() || "일반";
+    const author = String(n.author || "").slice(0, 40);
+    let dept = String(n.dept || "").trim();
+    if (!dept) {
+      const hit = DEPT_NAMES.find((d) => author.indexOf(d) === 0 || author.indexOf(d) >= 0);
+      dept = hit || "";
+    }
+    let form = n.form || null;
+    if (typeof form === "string") { try { form = JSON.parse(form); } catch (e) { form = null; } }
+    if (form && !form.kind) form = null;
     return {
       id: String(n.id || uid()),
       date: String(n.date || todayISO()).slice(0, 10),
@@ -87,11 +100,21 @@
       title: String(n.title || "(제목 없음)").slice(0, 120),
       body: String(n.body || ""),
       urgent: n.urgent === true || n.urgent === "true" || n.urgent === 1 || n.urgent === "TRUE",
-      author: String(n.author || "").slice(0, 40),
+      dept: dept.slice(0, 20),
+      author: author,
+      form: form,
       createdAt: created,
       updatedAt: String(n.updatedAt || created),
     };
   }
+
+  const DEPT_NAMES = (function () {
+    try {
+      const d = window.JURYEE_DATA;
+      if (d && Array.isArray(d.depts)) return d.depts.map((x) => x.name).filter((x) => x !== "전교원");
+    } catch (e) {}
+    return ["교무기획부", "교육연구부", "생활지도부", "교육복지부", "학교문화부"];
+  })();
 
   function byDateDesc(a, b) {
     const d = String(b.date).localeCompare(String(a.date));
@@ -113,17 +136,31 @@
     try { return new URLSearchParams(location.search).get(k) || ""; } catch (e) { return ""; }
   }
   function isLeader() {
+    const r = window.JURYEE_ROLE;
+    if (r) return r.canWrite();
     if (queryParam("mode") === "leader") return true;
-    try {
-      const s = JSON.parse(localStorage.getItem(K.settings) || "{}");
-      return !!(s && s.leaderMode);
-    } catch (e) { return false; }
+    return !!queryParam("dept");
+  }
+  function roleKind() {
+    const r = window.JURYEE_ROLE;
+    return r ? r.info().kind : queryParam("mode") === "leader" ? "leader" : queryParam("dept") ? "dept" : "staff";
+  }
+  function myRoleDept() {
+    const r = window.JURYEE_ROLE;
+    return r ? r.myDept() : "";
+  }
+  function canManage(n) {
+    const r = window.JURYEE_ROLE;
+    if (r) return r.canManageNotice(n);
+    return isLeader();
   }
   function myAuthor() {
     try {
       const s = JSON.parse(localStorage.getItem(K.settings) || "{}");
+      const own = myRoleDept();
+      if (own) return [own, s.myName].filter(Boolean).join(" ");
       return [s.myDept, s.myName].filter(Boolean).join(" ");
-    } catch (e) { return ""; }
+    } catch (e) { return myRoleDept(); }
   }
 
   /* ── 표시 도우미 ───────────────────────────────────── */
@@ -202,22 +239,37 @@
   /* ── 공지판 렌더 ───────────────────────────────────── */
   function cardHTML(n) {
     const longBody = n.body.length > 88 || (n.body.match(/\n/g) || []).length >= 3;
-    const lead = isLeader();
+    const manage = canManage(n);
+    const hasForm = !!(n.form && n.form.kind);
     return `<article class="nb-card ${n.urgent ? "is-urgent" : ""}" data-nid="${esc(n.id)}">
       <div class="nb-row">
         <span class="nb-cat" style="${catStyle(n.category)}">${esc(n.category)}</span>
         ${n.urgent ? '<span class="nb-urgent">긴급</span>' : ""}
+        ${deptBadge(n)}
         <span class="nb-date">${esc(dateLabel(n.date))}</span>
         ${n.author ? `<span class="nb-author">${esc(n.author)}</span>` : ""}
       </div>
       <h3 class="nb-t">${esc(n.title)}</h3>
       <p class="nb-body">${esc(n.body)}</p>
+      ${hasForm ? `<div class="nb-formtag">🖨️ 첨부 서식 · ${esc(formLabel(n.form.kind))}</div>` : ""}
       <div class="nb-card-acts">
         <button type="button" class="nb-btn is-copy" data-copy title="쿨메신저에 그대로 붙여넣기">쿨메신저 1줄 복사</button>
+        <button type="button" class="nb-btn is-print" data-poster title="공지 1장을 교실 게시용 A4 포스터로 인쇄">🖨️ 1장 포스터 인쇄</button>
+        ${hasForm ? '<button type="button" class="nb-btn is-print is-form" data-poster-form title="첨부 서식까지 채운 완성본 A4">🖨️ 완성본 A4 인쇄</button>' : ""}
         ${longBody ? '<button type="button" class="nb-btn is-more" data-more>더 보기</button>' : ""}
-        ${lead ? '<button type="button" class="nb-btn" data-edit>수정</button><button type="button" class="nb-btn is-del" data-del>삭제</button>' : ""}
+        ${manage ? '<button type="button" class="nb-btn" data-edit>수정</button><button type="button" class="nb-btn is-del" data-del>삭제</button>' : ""}
       </div>
     </article>`;
+  }
+
+  function deptBadge(n) {
+    if (!n.dept) return "";
+    if (String(n.author || "").indexOf(n.dept) === 0) return "";
+    return `<span class="nb-dept">${esc(n.dept)}</span>`;
+  }
+
+  function formLabel(kind) {
+    return ({ shortday: "단축수업 시정표", exam: "정기고사 일정·과목표", event: "행사 당일 운영표" })[kind] || "서식";
   }
 
   function renderBoard() {
@@ -294,11 +346,13 @@
 
   function archHTML(n) {
     const longBody = n.body.length > 150;
-    const lead = isLeader();
+    const manage = canManage(n);
+    const hasForm = !!(n.form && n.form.kind);
     return `<div class="na-item ${n.urgent ? "is-urgent" : ""}" data-nid="${esc(n.id)}">
       <div class="na-top">
         <span class="nb-cat" style="${catStyle(n.category)}">${esc(n.category)}</span>
         ${n.urgent ? '<span class="nb-urgent">긴급</span>' : ""}
+        ${deptBadge(n)}
         <span class="nb-date">${esc(n.date)}(${WD[parseISO(n.date).getDay()]})</span>
         ${n.author ? `<span class="nb-author">${esc(n.author)}</span>` : ""}
       </div>
@@ -306,8 +360,10 @@
       <p class="na-body">${esc(n.body)}</p>
       <div class="na-acts">
         <button type="button" class="nb-btn is-copy" data-copy>쿨메신저 1줄 복사</button>
+        <button type="button" class="nb-btn is-print" data-poster>🖨️ 1장 포스터 인쇄</button>
+        ${hasForm ? '<button type="button" class="nb-btn is-print is-form" data-poster-form>🖨️ 완성본 A4 인쇄</button>' : ""}
         ${longBody ? '<button type="button" class="nb-btn is-more" data-more>더 보기</button>' : ""}
-        ${lead ? '<button type="button" class="nb-btn" data-edit>수정</button><button type="button" class="nb-btn is-del" data-del>삭제</button>' : ""}
+        ${manage ? '<button type="button" class="nb-btn" data-edit>수정</button><button type="button" class="nb-btn is-del" data-del>삭제</button>' : ""}
       </div>
     </div>`;
   }
@@ -393,7 +449,19 @@
   }
 
   async function flushPending() {
-    if (!state.sheetUrl || !state.pending.length) return;
+    if (!state.sheetUrl) return;
+    if (state.kvPending && state.kvPending.length) {
+      const kvq = state.kvPending.slice();
+      for (const op of kvq) {
+        try {
+          const j = await postSheet({ action: "kvSet", key: op.key, value: op.value });
+          if (!j || j.ok !== true) break;
+          state.kvPending = state.kvPending.filter((x) => x !== op);
+          save(K.kvPending, state.kvPending);
+        } catch (e) { break; }
+      }
+    }
+    if (!state.pending.length) return;
     const queue = state.pending.slice();
     for (const op of queue) {
       try {
@@ -402,6 +470,33 @@
         state.pending = state.pending.filter((x) => x !== op);
         save(K.pending, state.pending);
       } catch (e) { break; }
+    }
+  }
+
+  function emitRemote(kv) {
+    if (!kv || typeof kv !== "object") return;
+    try { document.dispatchEvent(new CustomEvent("jurye:remote", { detail: { kv } })); } catch (e) {}
+  }
+
+  /* 설문·취합·명단·대결라인 같은 kv 문서를 서버에 올립니다. */
+  async function pushKV(key, value) {
+    if (!state.sheetUrl) return { ok: false, local: true };
+    try {
+      const j = await postSheet({ action: "kvSet", key: key, value: value });
+      if (!j || j.ok !== true) throw new Error((j && j.error) || "응답 오류");
+      state.sync = "ok";
+      state.lastSync = Date.now();
+      renderStatus();
+      emitRemote(j.kv);
+      return { ok: true, kv: j.kv };
+    } catch (err) {
+      state.kvPending = state.kvPending || [];
+      state.kvPending.push({ key: key, value: value, at: new Date().toISOString() });
+      save(K.kvPending, state.kvPending);
+      state.sync = "err";
+      state.syncErr = msgOf(err);
+      renderStatus();
+      return { ok: false, error: msgOf(err) };
     }
   }
 
@@ -430,6 +525,7 @@
       state.syncErr = "";
       state.lastSync = Date.now();
       save(K.cache, state.notices);
+      emitRemote(j.kv);
       renderAllNotices();
       if (!opts.quiet) toast(`공지 ${state.notices.length}건을 구글 시트에서 불러왔습니다.`);
       return true;
@@ -566,8 +662,76 @@
 
   function guardLeader() {
     if (isLeader()) return true;
-    toast("공지 작성·수정·삭제는 부장 모드에서만 됩니다. 주소 끝에 ?mode=leader 를 붙여 열어 주세요.");
+    toast("공지 작성·수정·삭제는 부서장 이상만 됩니다. 주소에 ?mode=leader(교무부장) 또는 ?dept=부서명(부서장)을 붙여 열어 주세요.");
     return false;
+  }
+
+  function renderDeptPicker(n, presetDept) {
+    const sel = $("#nfDept");
+    if (!sel) return;
+    const own = myRoleDept();
+    const names = DEPT_NAMES.slice();
+    const cur = n && n.dept ? n.dept : own || presetDept || "";
+    sel.innerHTML = names
+      .map((d) => `<option value="${esc(d)}" ${cur === d ? "selected" : ""}>${esc(d)}</option>`)
+      .join("");
+    if (cur && names.indexOf(cur) < 0) {
+      sel.innerHTML = `<option value="${esc(cur)}" selected>${esc(cur)}</option>` + sel.innerHTML;
+    }
+    if (own) {
+      sel.value = own;
+      sel.disabled = true;
+    } else {
+      sel.disabled = false;
+      if (!cur) sel.value = names[0];
+    }
+    const hint = $("#nfDeptHint");
+    if (hint) {
+      hint.textContent = own
+        ? "(부서장 모드 — 본인 부서로 고정됩니다)"
+        : "(교무부장 모드 — 어느 부서 공지든 작성·수정할 수 있습니다)";
+    }
+  }
+
+  function renderFormFields() {
+    const typeEl = $("#nfFormType");
+    const box = $("#nfFormFields");
+    if (!typeEl || !box) return;
+    const type = typeEl.value;
+    const data = editing && editing.form && editing.form.kind === type ? editing.form : null;
+    box.innerHTML = type && window.JURYEE_V4_API ? window.JURYEE_V4_API.formFieldsHTML(type, data) : "";
+    box.hidden = !type;
+  }
+
+  function openForm(n, presetForm) {
+    if (!guardLeader()) return;
+    if (n && !canManage(n)) {
+      toast("이 공지는 " + (n.dept || "다른 부서") + " 공지라 본인 부서 범위를 넘습니다.");
+      return;
+    }
+    editing = n || null;
+    const t = $("#noticeModalTitle");
+    if (t) t.textContent = n ? "공지 수정" : "공지 올리기";
+    $("#nfDate").value = n ? n.date : todayISO();
+    $("#nfAuthor").value = n ? n.author : myAuthor();
+    $("#nfTitle").value = n ? n.title : "";
+    $("#nfBody").value = n ? n.body : "";
+    $("#nfUrgent").checked = !!(n && n.urgent);
+    $("#nfCatNew").value = "";
+    renderCatPicker(n ? n.category : "일반");
+    renderDeptPicker(n, myRoleDept());
+    const sel = $("#nfFormType");
+    if (sel) {
+      sel.value = n && n.form && n.form.kind ? n.form.kind : presetForm || "";
+      sel.disabled = false;
+    }
+    renderFormFields();
+    const msg = $("#nfMsg");
+    if (msg) msg.textContent = n && state.sheetUrl ? "저장하면 구글 시트에 바로 반영됩니다." : "";
+    const del = $("#nfDelete");
+    if (del) del.hidden = !n;
+    $("#modalNotice").hidden = false;
+    setTimeout(() => { try { $("#nfTitle").focus(); } catch (e) {} }, 40);
   }
 
   function renderCatPicker(selected) {
@@ -587,26 +751,6 @@
     if (inp && sel && cats.indexOf(sel) < 0) inp.value = sel;
   }
 
-  function openForm(n) {
-    if (!guardLeader()) return;
-    editing = n || null;
-    const t = $("#noticeModalTitle");
-    if (t) t.textContent = n ? "공지 수정" : "공지 올리기";
-    $("#nfDate").value = n ? n.date : todayISO();
-    $("#nfAuthor").value = n ? n.author : myAuthor();
-    $("#nfTitle").value = n ? n.title : "";
-    $("#nfBody").value = n ? n.body : "";
-    $("#nfUrgent").checked = !!(n && n.urgent);
-    $("#nfCatNew").value = "";
-    renderCatPicker(n ? n.category : "일반");
-    const msg = $("#nfMsg");
-    if (msg) msg.textContent = n && state.sheetUrl ? "저장하면 구글 시트에 바로 반영됩니다." : "";
-    const del = $("#nfDelete");
-    if (del) del.hidden = !n;
-    $("#modalNotice").hidden = false;
-    setTimeout(() => { try { $("#nfTitle").focus(); } catch (e) {} }, 40);
-  }
-
   function closeNoticeModals() {
     const a = $("#modalNotice");
     const b = $("#modalArchive");
@@ -618,6 +762,10 @@
   function submitForm(e) {
     e.preventDefault();
     if (!guardLeader()) return;
+    if (editing && !canManage(editing)) {
+      toast("본인 부서 공지만 수정할 수 있습니다.");
+      return;
+    }
     const title = $("#nfTitle").value.trim();
     const body = $("#nfBody").value.trim();
     const date = $("#nfDate").value || todayISO();
@@ -629,6 +777,17 @@
       const r = $("#nfCats input[type=radio]:checked");
       cat = r ? r.value : "일반";
     }
+    const own = myRoleDept();
+    const deptSel = $("#nfDept");
+    const dept = own || (deptSel ? deptSel.value : "") || "";
+    const typeEl = $("#nfFormType");
+    const formType = typeEl ? typeEl.value : "";
+    let form = null;
+    if (formType) {
+      if (!window.JURYEE_V4_API) { if (msg) msg.textContent = "서식 모듈을 불러오지 못했습니다. 새로고침해 주세요."; return; }
+      form = window.JURYEE_V4_API.readFormData(formType);
+      if (form && form.error) { if (msg) msg.textContent = form.error; return; }
+    }
     const now = new Date().toISOString();
     const data = norm({
       id: editing ? editing.id : uid(),
@@ -637,7 +796,9 @@
       title,
       body,
       urgent: $("#nfUrgent").checked,
+      dept,
       author: $("#nfAuthor").value.trim() || myAuthor(),
+      form,
       createdAt: editing ? editing.createdAt : now,
       updatedAt: now,
     });
@@ -649,6 +810,7 @@
 
   function delNotice(n) {
     if (!guardLeader()) return;
+    if (!canManage(n)) { toast("본인 부서 공지만 삭제할 수 있습니다."); return; }
     if (!confirm(`「${n.title}」 공지를 지울까요?`)) return;
     commit("delete", n, "공지를 지웠습니다.");
   }
@@ -737,12 +899,20 @@
         return;
       }
 
-      const act = t.closest("[data-copy],[data-edit],[data-del],[data-more]");
+      const act = t.closest("[data-copy],[data-edit],[data-del],[data-more],[data-poster],[data-poster-form]");
       if (act) {
         const host = act.closest("[data-nid]");
         const n = host ? findNotice(host.dataset.nid) : null;
         if (act.hasAttribute("data-copy")) {
           if (n) copyText(oneLine(n), "쿨메신저 문구를 복사했습니다.");
+          return;
+        }
+        if (act.hasAttribute("data-poster")) {
+          if (n && window.JURYEE_V4_API) window.JURYEE_V4_API.openNoticePoster(n, "poster");
+          return;
+        }
+        if (act.hasAttribute("data-poster-form")) {
+          if (n && window.JURYEE_V4_API) window.JURYEE_V4_API.openNoticePoster(n, "form");
           return;
         }
         if (act.hasAttribute("data-more")) {
@@ -788,6 +958,11 @@
           $$("#nfCats label").forEach((l) => l.removeAttribute("style"));
         }
       }
+      if (t.id === "nfFormType") { renderFormFields(); }
+      if (t.id === "nfDept" && isLeader()) {
+        const hint = $("#nfDeptHint");
+        if (hint) hint.textContent = "(교무부장 모드 — 어느 부서 공지든 작성·수정할 수 있습니다)";
+      }
     });
 
     document.addEventListener("keydown", (e) => {
@@ -816,6 +991,7 @@
     const cached = load(K.cache, null);
     state.notices = (Array.isArray(cached) ? cached : defaults()).map(norm);
     state.pending = (load(K.pending, []) || []).filter((x) => x && x.notice);
+    state.kvPending = (load(K.kvPending, []) || []).filter((x) => x && x.key);
 
     const savedSheet = load(K.sheet, {}) || {};
     const fromUrl = (queryParam("sheet") || "").trim();
@@ -834,6 +1010,28 @@
     renderAllNotices();
     startPolling();
     if (state.sheetUrl) sync({ quiet: true });
+    exposeApi();
+  }
+
+  /* v4.js(서식·설문·취합)가 쓰는 작은 연결 통로 */
+  function exposeApi() {
+    window.JURYEE_NOTICES_API = {
+      state: state,
+      notices: () => state.notices,
+      find: findNotice,
+      norm: norm,
+      schoolName: schoolName,
+      toast: toast,
+      copyText: copyText,
+      oneLine: oneLine,
+      sync: sync,
+      pushKV: pushKV,
+      hasSheet: () => !!state.sheetUrl,
+      render: renderAllNotices,
+      renderFormFields: renderFormFields,
+      openForm: openForm,
+      BOARD_URL: BOARD_URL,
+    };
   }
 
   let booted = false;

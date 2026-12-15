@@ -67,6 +67,7 @@
     notes: load(KEYS.notes, {}),
     mode: "timeline",
     leader: false,
+    role: { kind: "staff", dept: "", label: "일반 교직원 (읽기)", raw: "" },
     bigText: false,
     month: String(new Date().getMonth() + 1),
     refDate: todayISO(),
@@ -372,22 +373,79 @@
     if (persist) save(KEYS.big, state.bigText);
   }
 
-  /* 부장 모드 (?mode=leader 또는 설정 스위치) */
-  function isLeader() {
-    let q = "";
-    try { q = new URLSearchParams(location.search).get("mode") || ""; } catch (e) {}
-    return q === "leader" || !!state.settings.leaderMode;
+  /* ── 권한: 주소 파라미터로만 결정 (PIN 없음) ──────────
+     ?mode=leader  → 교무부장 총괄
+     ?dept=부서명  → 그 부서 부서장
+     파라미터 없음 → 일반 교직원(읽기) */
+  const ROLE_LABEL = { leader: "교무부장 총괄 모드", dept: "부서장 모드", staff: "일반 교직원 (읽기)" };
+  function normDept(v) {
+    const q = String(v || "").replace(/\s+/g, "");
+    if (!q) return "";
+    const names = DATA.depts.map((d) => d.name).filter((n) => n !== "전교원");
+    if (names.indexOf(q) >= 0) return q;
+    const withBu = /부$/.test(q) ? q : q + "부";
+    if (names.indexOf(withBu) >= 0) return withBu;
+    const stem = q.replace(/부$/, "");
+    return names.find((n) => n.replace(/부$/, "").indexOf(stem) >= 0) || "";
   }
+  function roleInfo() {
+    let mode = "", dept = "";
+    try {
+      const p = new URLSearchParams(location.search);
+      mode = (p.get("mode") || "").toLowerCase();
+      dept = p.get("dept") || "";
+    } catch (e) {}
+    if (mode === "leader" || mode === "admin") return { kind: "leader", dept: "", label: ROLE_LABEL.leader, raw: "" };
+    const d = normDept(dept);
+    if (d) return { kind: "dept", dept: d, label: d + " " + ROLE_LABEL.dept, raw: dept };
+    return { kind: "staff", dept: "", label: ROLE_LABEL.staff, raw: dept };
+  }
+  function isLeader() { return state.role.kind === "leader" || state.role.kind === "dept"; }
+
+  function canManageNotice(n) {
+    if (state.role.kind === "leader") return true;
+    if (state.role.kind !== "dept" || !n) return false;
+    const own = state.role.dept;
+    if (n.dept) return n.dept === own;
+    return String(n.author || "").indexOf(own) >= 0;
+  }
+
   function applyLeaderMode() {
+    state.role = roleInfo();
     state.leader = isLeader();
     $$("[data-leader-only]").forEach((el) => { el.hidden = !state.leader; });
     document.body.classList.toggle("is-leader", state.leader);
+    document.body.classList.toggle("is-dept", state.role.kind === "dept");
+    document.body.classList.toggle("is-staff", state.role.kind === "staff");
+    document.body.dataset.role = state.role.kind;
     const chip = $("#chipLeader");
-    if (chip) chip.hidden = !state.leader;
+    if (chip) {
+      chip.hidden = false;
+      chip.textContent = state.role.label;
+      chip.className = "chip " + (state.role.kind === "staff" ? "chip-staff" : "chip-leader");
+      chip.title = state.role.kind === "leader"
+        ? "주소 ?mode=leader — 전체 부서 작성/수정/삭제 + 부장회의 뷰"
+        : state.role.kind === "dept"
+          ? "주소 ?dept=" + state.role.dept + " — 본인 부서만 작성/수정 + 부장회의 뷰 열람"
+          : "주소에 파라미터가 없는 읽기 전용 화면입니다";
+    }
     if (!state.leader && state.mode === "meeting") setMode("timeline");
-    // 공지판(notices.js)에도 부장 모드 변경을 알립니다
-    try { document.dispatchEvent(new CustomEvent("jurye:leader", { detail: { leader: state.leader } })); } catch (e) {}
+    if (state.role.raw && state.role.kind === "staff") toast("부서명을 찾지 못해 읽기 전용으로 열었습니다: " + state.role.raw);
+    // 공지판·v4 모듈에 권한을 알립니다
+    try {
+      document.dispatchEvent(new CustomEvent("jurye:leader", { detail: { leader: state.leader, role: state.role.kind, dept: state.role.dept } }));
+    } catch (e) {}
   }
+
+  window.JURYEE_ROLE = {
+    info: () => state.role,
+    isLeader: () => state.role.kind === "leader",
+    isDept: () => state.role.kind === "dept",
+    canWrite: () => state.role.kind !== "staff",
+    myDept: () => state.role.dept,
+    canManageNotice,
+    normDept,
+  };
 
   /* ── 브리핑 ───────────────────────────────────────── */
   function renderBriefing() {
@@ -857,16 +915,18 @@
   }
 
   /* ── 화면 전환 ─────────────────────────────────────── */
+  const VIEWS = ["timeline", "meeting", "sheet", "forms", "survey"];
   function setMode(mode) {
     if (mode === "meeting" && !state.leader) mode = "timeline";
     state.mode = mode;
     $$(".mode-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === mode));
-    $("#view-timeline").hidden = mode !== "timeline";
-    $("#view-meeting").hidden = mode !== "meeting";
-    $("#view-sheet").hidden = mode !== "sheet";
+    VIEWS.forEach((v) => { const el = $("#view-" + v); if (el) el.hidden = v !== mode; });
     if (mode === "timeline") renderTimeline();
     if (mode === "meeting") renderMeeting();
     if (mode === "sheet") renderSheet();
+    if (mode === "forms" || mode === "survey") {
+      try { document.dispatchEvent(new CustomEvent("jurye:mode", { detail: { mode } })); } catch (e) {}
+    }
     if (mode !== "timeline") {
       const el = $("#view-" + mode);
       setTimeout(() => {
@@ -886,6 +946,9 @@
     if (state.mode === "timeline") renderTimeline();
     if (state.mode === "meeting") renderMeeting();
     if (state.mode === "sheet") renderSheet();
+    if (state.mode === "forms" || state.mode === "survey") {
+      try { document.dispatchEvent(new CustomEvent("jurye:mode", { detail: { mode: state.mode } })); } catch (e) {}
+    }
   }
 
   /* ── 토스트 ───────────────────────────────────────── */
@@ -1047,6 +1110,8 @@
 
   /* ── 인쇄용 1장 요약 ───────────────────────────────── */
   function buildPrint() {
+    const area = $("#printArea");
+    if (area) area.className = "print-area";
     if (state.leader) buildLeaderPrint();
     else buildWeekPrint();
   }
@@ -1346,12 +1411,43 @@
   }
 
   /* ── 설정 저장/초기화/백업 ─────────────────────────── */
+  const BASE_URL = (function () {
+    // 배포 주소(경로 포함)에서 파라미터만 뺀 기본 주소를 만듭니다.
+    try { return location.origin + location.pathname; } catch (e) { return "https://pjk5411.github.io/jurye-board/"; }
+  })();
+
+  function renderRoleBox() {
+    const r = state.role;
+    const lbl = $("#sRoleLabel");
+    if (lbl) {
+      lbl.textContent = r.label;
+      lbl.className = "role-pill " + (r.kind === "staff" ? "is-staff" : "is-write");
+    }
+    const set = (id, href, text) => {
+      const el = $(id);
+      if (el) { el.textContent = text || href; el.title = href; }
+    };
+    set("#roleUrlStaff", BASE_URL, BASE_URL.replace(/^https?:\/\//, ""));
+    set("#roleUrlLeader", BASE_URL + "?mode=leader", BASE_URL.replace(/^https?:\/\//, "") + "?mode=leader");
+    set("#roleUrlDept", BASE_URL + "?dept=교육연구부", BASE_URL.replace(/^https?:\/\//, "") + "?dept=교육연구부");
+    const links = $("#roleLinks");
+    if (links) {
+      const items = [
+        [BASE_URL, "일반 교직원 화면"],
+        [BASE_URL + "?mode=leader", "교무부장 총괄"],
+      ].concat(DATA.depts.filter((d) => d.name !== "전교원").map((d) => [BASE_URL + "?dept=" + encodeURIComponent(d.name), d.name + " 부서장"]));
+      links.innerHTML = items
+        .map(([href, label]) => `<a class="btn btn-soft btn-link" href="${esc(href)}" target="_blank" rel="noopener">🔗 ${esc(label)}</a>`)
+        .join("");
+    }
+  }
+
   function openSettings() {
     $("#sSchool").value = state.settings.school;
     $("#sYear").value = state.settings.year;
     $("#sMyDept").innerHTML = `<option value="">선택 안 함</option>` + DATA.depts.map((d) => `<option value="${esc(d.name)}" ${state.settings.myDept === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("");
     $("#sMyName").value = state.settings.myName;
-    $("#sLeader").checked = !!state.settings.leaderMode;
+    renderRoleBox();
     refreshImportedInfo();
     $("#storageInfo").textContent = `추가한 일정 ${state.custom.length}건 · 가져온 일정 ${state.imported.length}건 · 숨긴 일정 ${state.hidden.size}건 · 회의 메모 ${Object.keys(state.memos).length}건`;
     $("#modalSettings").hidden = false;
@@ -1363,7 +1459,6 @@
     state.settings.year = Number($("#sYear").value) || DATA.school.year;
     state.settings.myDept = $("#sMyDept").value;
     state.settings.myName = $("#sMyName").value.trim();
-    state.settings.leaderMode = !!$("#sLeader").checked;
     save(KEYS.settings, state.settings);
     closeModals();
     applyLeaderMode();
@@ -1382,9 +1477,12 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  const V4_KEYS = ["jurye.surveys.v1", "jurye.collect.v1", "jurye.roster.v1", "jurye.acting.v1", "jurye.formslots.v1"];
+
   function backup() {
     const payload = {
       app: "jurye-board",
+      version: 4,
       exportedAt: new Date().toISOString(),
       settings: state.settings,
       custom: state.custom,
@@ -1393,6 +1491,8 @@
       memos: state.memos,
       checks: state.checks,
       notes: state.notes,
+      notices: load("jurye.notices.v1", []),
+      raw: V4_KEYS.reduce((acc, k) => { const v = localStorage.getItem(k); if (v != null) acc[k] = v; return acc; }, {}),
     };
     download(`주례중-학사대시보드-백업-${todayISO()}.json`, JSON.stringify(payload, null, 1));
     toast("JSON 백업을 내려받았습니다.");
@@ -1417,7 +1517,11 @@
           save(k, map[k]);
         });
         save(KEYS.hidden, Array.from(state.hidden));
+        if (p.raw && typeof p.raw === "object") {
+          Object.keys(p.raw).forEach((k) => { try { localStorage.setItem(k, p.raw[k]); } catch (e) {} });
+        }
         closeModals();
+        try { document.dispatchEvent(new CustomEvent("jurye:restore")); } catch (e) {}
         renderAll();
         toast("백업을 되살렸습니다.");
       } catch (e) {
@@ -1686,7 +1790,7 @@
 
   let booted = false;
   function boot() { if (booted) return; booted = true; init(); }
-  window.addEventListener("beforeprint", () => { try { buildPrint(); } catch (e) {} });
+  window.addEventListener("beforeprint", () => { if (document.body.classList.contains("poster-mode")) return; try { buildPrint(); } catch (e) {} });
   document.addEventListener("DOMContentLoaded", boot);
   if (document.readyState !== "loading") boot();
 })();

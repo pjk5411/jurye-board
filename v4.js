@@ -1,0 +1,1320 @@
+/* 주례중 스마트 학사 대시보드 v4 — 서식함(포스터 A4 인쇄) · 설문/취합 · 대결 라인 (v4.js)
+ * · 권한은 주소로만: ?mode=leader(교무부장) / ?dept=부서명(부서장) / 없음(일반 교직원 읽기)
+ * · 공지에 붙인 서식은 공지 카드의 [🖨️ 완성본 A4 인쇄]로 교실 게시용 포스터가 됩니다.
+ * · 공지판(notices.js)과 같은 구글 시트(Apps Script) kv 탭으로 설문·취합·명단·대결라인을 동기화합니다.
+ */
+(function () {
+  "use strict";
+
+  const DATA = window.JURYEE_DATA || { depts: [], dayTable: {} };
+  const SEED = window.JURYEE_V4 || {};
+  const WD = "일월화수목금토";
+  const DEPT_NAMES = (DATA.depts || []).map((d) => d.name).filter((n) => n !== "전교원");
+  const DEPT_COLOR = {};
+  (DATA.depts || []).forEach((d) => { DEPT_COLOR[d.name] = d.color; });
+  /* 취합 대상: 5개 부서 + 1~3학년부 */
+  const COLLECT_DEPTS = DEPT_NAMES.concat(["1학년부", "2학년부", "3학년부"]);
+  const FORM_KINDS = {
+    shortday: { icon: "⏰", name: "단축수업 시정표", desc: "정상 / 5분단축 / 10분단축 / 커스텀 시정을 골라 게시용 시정표를 만듭니다." },
+    exam: { icon: "📝", name: "정기고사 일정·과목표", desc: "1~3일차 교시별 과목과 시정을 한 장에 담습니다." },
+    event: { icon: "🎪", name: "교내 행사 당일 운영표", desc: "변경 시정과 역할·동선을 함께 정리합니다." },
+  };
+  const K = {
+    surveys: "jurye.surveys.v1",
+    collect: "jurye.collect.v1",
+    roster: "jurye.roster.v1",
+    acting: "jurye.acting.v1",
+    slots: "jurye.formslots.v1",
+  };
+
+  /* ── 유틸 ───────────────────────────────────────────── */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parseISO = (s) => { const [y, m, d] = String(s || "").split("-").map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+  const todayISO = () => iso(new Date());
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const uniq = (a) => Array.from(new Set(a));
+  const load = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? fb : v; } catch (e) { return fb; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const uid = (p) => (p || "v") + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const md = (ds) => { const d = parseISO(ds); return isNaN(d) ? "" : `${d.getMonth() + 1}.${d.getDate()}`; };
+  const mdw = (ds) => { const d = parseISO(ds); return isNaN(d) ? "" : `${d.getMonth() + 1}.${d.getDate()}(${WD[d.getDay()]})`; };
+  const parseLine = (t) => String(t || "").split(/\n+/).map((s) => s.trim()).filter(Boolean);
+
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $("#toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("is-on"), 2600);
+  }
+  function copyText(text, okMsg) {
+    const api = window.JURYEE_NOTICES_API;
+    if (api && api.copyText) return api.copyText(text, okMsg);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast(okMsg || "복사했습니다.")).catch(() => toast("복사가 막혔습니다."));
+    }
+  }
+
+  /* ── 권한 ───────────────────────────────────────────── */
+  const role = () => (window.JURYEE_ROLE ? window.JURYEE_ROLE.info() : { kind: "staff", dept: "" });
+  const isLeader = () => role().kind === "leader";
+  const isDept = () => role().kind === "dept";
+  const canWrite = () => role().kind !== "staff";
+  const myDept = () => role().dept || "";
+  const myName = () => {
+    try { return (JSON.parse(localStorage.getItem("jurye.settings.v1") || "{}").myName || "").trim(); } catch (e) { return ""; }
+  };
+
+  /* ── 상태 ───────────────────────────────────────────── */
+  const state = {
+    surveys: load(K.surveys, null) || JSON.parse(JSON.stringify(SEED.surveys || [])),
+    collects: load(K.collect, null) || JSON.parse(JSON.stringify(SEED.collect || [])),
+    roster: load(K.roster, null) || (SEED.roster || []).slice(),
+    acting: load(K.acting, null) || JSON.parse(JSON.stringify(SEED.acting || {})),
+    slots: load(K.slots, null) || JSON.parse(JSON.stringify(SEED.slots || { ext: {}, links: {} })),
+    picked: "",       // 설문 응답용 이름
+    editingSurvey: null,
+    editingCollect: null,
+    posterHTML: "",
+  };
+  if (!state.slots.ext) state.slots.ext = {};
+  if (!state.slots.links) state.slots.links = {};
+
+  const persist = (key, value) => {
+    save(K[key], value);
+    const api = window.JURYEE_NOTICES_API;
+    if (api && api.hasSheet && api.hasSheet()) {
+      const map = { surveys: state.surveys, collect: state.collects, roster: { list: state.roster }, acting: state.acting, slots: state.slots };
+      api.pushKV(key, map[key]).then((r) => { if (r && r.ok === false && r.error) toast("시트 저장 실패 — 이 기기에 저장했습니다. (" + r.error + ")"); });
+    }
+  };
+  const pushSurveys = () => persist("surveys", state.surveys);
+  const pushCollect = () => persist("collect", state.collects);
+  const pushRoster = () => persist("roster", { list: state.roster });
+  const pushActing = () => persist("acting", state.acting);
+  const pushSlots = () => persist("slots", state.slots);
+
+  /* ── 시정 계산 ──────────────────────────────────────── */
+  function addMin(hhmm, m) {
+    const [h, mi] = String(hhmm || "09:00").split(":").map(Number);
+    const total = (h || 0) * 60 + (mi || 0) + Number(m || 0);
+    const hh = Math.floor(total / 60) % 24;
+    return pad(hh) + ":" + pad(((total % 60) + 60) % 60);
+  }
+  const PRESETS = [
+    ["normal", "정상 시정 (45분 수업)"],
+    ["r5", "5분 단축 (40분 수업)"],
+    ["r10", "10분 단축 (35분 수업)"],
+    ["custom", "커스텀 (직접 입력)"],
+    ["none", "시정 없음 (안내만)"],
+  ];
+  function presetLabel(k) { const f = PRESETS.find((p) => p[0] === k); return f ? f[1] : "정상 시정"; }
+
+  function buildTimetable(o) {
+    const opt = Object.assign({ start: "09:00", lesson: 45, brk: 10, lunch: 60, count: 7, lunchAfter: 4 }, o || {});
+    const rows = [{ name: "조례", time: `${addMin(opt.start, -10)}~${opt.start}` }];
+    let t = opt.start;
+    for (let i = 1; i <= opt.count; i++) {
+      const end = addMin(t, opt.lesson);
+      rows.push({ name: i + "교시", time: `${t}~${end}` });
+      t = end;
+      if (i === opt.lunchAfter && opt.lunch > 0) {
+        const le = addMin(t, opt.lunch);
+        rows.push({ name: "점심", time: `${t}~${le}`, lunch: true });
+        t = le;
+      } else if (i < opt.count) {
+        t = addMin(t, opt.brk);
+      }
+    }
+    return { rows, end: t };
+  }
+  function timetableOptions(preset, data) {
+    const d = data || {};
+    if (preset === "r5") return { lesson: 40, brk: 10, lunch: 50, count: Number(d.count) || 4, lunchAfter: 4, start: "09:00" };
+    if (preset === "r10") return { lesson: 35, brk: 10, lunch: 45, count: Number(d.count) || 4, lunchAfter: 4, start: "09:00" };
+    if (preset === "custom") return {
+      lesson: Number(d.lesson) || 40,
+      brk: d.brk == null || d.brk === "" ? 10 : Number(d.brk),
+      lunch: Number(d.lunch) || 50,
+      count: Number(d.count) || 6,
+      lunchAfter: Number(d.lunchAfter) || 4,
+      start: d.start || "09:00",
+    };
+    return { lesson: 45, brk: 10, lunch: 60, count: Number(d.count) || 7, lunchAfter: 4, start: "09:00" };
+  }
+  function timetableFor(preset, data) {
+    if (preset === "none") return { rows: [], end: "" };
+    return buildTimetable(timetableOptions(preset, data));
+  }
+
+  /* ── 공지 첨부 서식: 입력 폼 ────────────────────────── */
+  const FF = (name) => {
+    const el = document.querySelector('#nfFormFields [data-ff="' + name + '"]');
+    return el ? String(el.value || "").trim() : "";
+  };
+  const ffVal = (name, fallback) => { const v = FF(name); return v === "" ? (fallback == null ? "" : fallback) : v; };
+
+  function presetSelect(id, cur) {
+    return `<select data-ff="${id}">` + PRESETS.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("") + `</select>`;
+  }
+
+  function formFieldsHTML(type, form) {
+    const d = (form && form.data) || {};
+    if (type === "shortday") {
+      return `
+      <div class="grid2">
+        <label>시정 <select data-ff="preset">${PRESETS.map(([v, l]) => `<option value="${v}" ${(d.preset || "r5") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>수업 교시 수 <input type="number" data-ff="count" min="2" max="8" value="${d.count || 4}"></label>
+      </div>
+      <div class="grid2">
+        <label>첫날 <input type="date" data-ff="from" value="${d.from || todayISO()}"></label>
+        <label>마지막 날 <input type="date" data-ff="to" value="${d.to || ""}"></label>
+      </div>
+      <label>사유·행사명 <input type="text" data-ff="reason" maxlength="40" value="${esc(d.reason || "")}" placeholder="예) 2학기 기말고사"></label>
+      <div class="ff-custom" ${(d.preset || "r5") === "custom" ? "" : "hidden"}>
+        <div class="grid3">
+          <label>시작 시각 <input type="time" data-ff="start" value="${d.start || "09:00"}"></label>
+          <label>1교시(분) <input type="number" data-ff="lesson" min="20" max="60" value="${d.lesson || 40}"></label>
+          <label>쉬는 시간(분) <input type="number" data-ff="brk" min="0" max="30" value="${d.brk == null ? 10 : d.brk}"></label>
+        </div>
+        <div class="grid2">
+          <label>점심(분) <input type="number" data-ff="lunch" min="0" max="90" value="${d.lunch || 50}"></label>
+          <label>점심 위치 <select data-ff="lunchAfter">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${Number(d.lunchAfter || 4) === n ? "selected" : ""}>${n}교시 후</option>`).join("")}</select></label>
+        </div>
+      </div>
+      <label>안내 문구 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 급식 12:00부터, 방과후 13:30 시작"></label>
+      <div class="ff-preview" data-ff-preview></div>`;
+    }
+    if (type === "exam") {
+      const days = (d.days && d.days.length ? d.days : [{}, {}, {}]).slice(0, 3);
+      while (days.length < 3) days.push({});
+      return `
+      <div class="grid2">
+        <label>시험명 <input type="text" data-ff="name" maxlength="40" value="${esc(d.name || "2학기 기말고사")}" placeholder="예) 2학기 기말고사"></label>
+        <label>시정 <select data-ff="preset">${PRESETS.filter((p) => p[0] !== "none").map(([v, l]) => `<option value="${v}" ${(d.preset || "r5") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      </div>
+      <div class="ff-days">
+        ${days.map((day, i) => `
+          <fieldset class="ff-day"><legend>${i + 1}일차</legend>
+            <label>날짜 <input type="date" data-ff="date${i + 1}" value="${day.date || ""}"></label>
+            <label>1교시 <input type="text" data-ff="s${i + 1}1" maxlength="12" value="${esc((day.subjects || [])[0] || "")}" placeholder="국어"></label>
+            <label>2교시 <input type="text" data-ff="s${i + 1}2" maxlength="12" value="${esc((day.subjects || [])[1] || "")}" placeholder="수학"></label>
+            <label>3교시 <input type="text" data-ff="s${i + 1}3" maxlength="12" value="${esc((day.subjects || [])[2] || "")}" placeholder="영어"></label>
+          </fieldset>`).join("")}
+      </div>
+      <label>유의사항 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 시험 시작 10분 전 입실, 전자기기 소지 금지"></label>
+      <div class="ff-preview" data-ff-preview></div>`;
+    }
+    if (type === "event") {
+      const roles = (d.roles || []).map((r) => [r.role, r.who, r.where].filter(Boolean).join(", ")).join("\n");
+      return `
+      <div class="grid2">
+        <label>행사명 <input type="text" data-ff="name" maxlength="40" value="${esc(d.name || "")}" placeholder="예) 주례 축제"></label>
+        <label>날짜 <input type="date" data-ff="date" value="${d.date || todayISO()}"></label>
+      </div>
+      <div class="grid2">
+        <label>장소 <input type="text" data-ff="place" maxlength="30" value="${esc(d.place || "")}" placeholder="예) 강당 · 운동장"></label>
+        <label>대상 <input type="text" data-ff="target" maxlength="24" value="${esc(d.target || "전교생")}" placeholder="예) 전교생"></label>
+      </div>
+      <label>변경 시정 <select data-ff="preset">${PRESETS.filter((p) => p[0] !== "custom").map(([v, l]) => `<option value="${v}" ${(d.preset || "r5") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>역할 · 동선 <span class="hint">(한 줄에 “역할, 담당, 위치” — 예: 무대·음향, 학교문화부, 강당 무대)</span>
+        <textarea data-ff="roles" rows="4" maxlength="400" placeholder="총괄, 교무기획부장, 중앙 통제실(방송실)&#10;안전·질서, 생활지도부, 운동장 입구 · 계단">${esc(roles)}</textarea>
+      </label>
+      <label>안내 문구 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 우천 시 강당 프로그램만 운영"></label>
+      <div class="ff-preview" data-ff-preview></div>`;
+    }
+    return "";
+  }
+
+  function renderFormPreview() {
+    const box = $("#nfFormFields [data-ff-preview]");
+    if (!box) return;
+    const typeEl = $("#nfFormType");
+    const type = typeEl ? typeEl.value : "";
+    const form = readFormData(type, true);
+    if (!form || form.error) { box.innerHTML = `<span class="hint">${esc((form && form.error) || "")}</span>`; return; }
+    const tt = form.kind === "shortday" ? timetableFor(form.data.preset, form.data) : form.kind === "exam" ? timetableFor(form.data.preset, { count: 3 }) : form.kind === "event" ? timetableFor(form.data.preset, { count: 4 }) : { rows: [] };
+    if (!tt.rows.length) { box.innerHTML = `<span class="hint">시정 없이 안내 문구만 인쇄합니다.</span>`; return; }
+    box.innerHTML = `<div class="ff-tt">${tt.rows.map((r) => `<span class="${r.lunch ? "is-lunch" : ""}"><b>${esc(r.name)}</b> ${esc(r.time)}</span>`).join("")}</div>
+      <div class="hint">마지막 시각 ${esc(tt.end)} 까지 — 포스터에 이 시정표가 그대로 인쇄됩니다.</div>`;
+  }
+
+  function readFormData(type, loose) {
+    if (!type) return null;
+    if (type === "shortday") {
+      const preset = ffVal("preset", "r5");
+      const data = {
+        preset: preset,
+        count: Number(ffVal("count", 4)) || 4,
+        from: FF("from") || todayISO(),
+        to: FF("to") || FF("from") || todayISO(),
+        reason: FF("reason"),
+        note: FF("note"),
+        start: ffVal("start", "09:00"),
+        lesson: Number(ffVal("lesson", 40)) || 40,
+        brk: Number(ffVal("brk", 10)),
+        lunch: Number(ffVal("lunch", 50)) || 50,
+        lunchAfter: Number(ffVal("lunchAfter", 4)) || 4,
+      };
+      if (!loose && !data.from) return { error: "단축수업 첫날을 골라 주세요." };
+      if (data.to && data.to < data.from) return { error: "마지막 날이 첫날보다 빠릅니다." };
+      return { kind: "shortday", data: data };
+    }
+    if (type === "exam") {
+      const days = [1, 2, 3].map((i) => ({
+        date: FF("date" + i),
+        subjects: [FF("s" + i + "1"), FF("s" + i + "2"), FF("s" + i + "3")],
+      })).filter((d) => d.date && d.subjects.some(Boolean));
+      const data = { name: ffVal("name", "정기고사"), preset: ffVal("preset", "r5"), days: days, note: FF("note") };
+      if (!loose && !days.length) return { error: "1일차 날짜와 과목을 먼저 넣어 주세요." };
+      return { kind: "exam", data: data };
+    }
+    if (type === "event") {
+      const roles = parseLine(FF("roles")).map((line) => {
+        const parts = line.split(/[,|\t]/).map((s) => s.trim());
+        return { role: parts[0] || "", who: parts[1] || "", where: parts[2] || "" };
+      }).filter((r) => r.role);
+      const data = {
+        name: ffVal("name", "교내 행사"),
+        date: FF("date") || todayISO(),
+        place: FF("place"),
+        target: FF("target"),
+        preset: ffVal("preset", "r5"),
+        roles: roles,
+        note: FF("note"),
+      };
+      if (!loose && !FF("name")) return { error: "행사명을 적어 주세요." };
+      return { kind: "event", data: data };
+    }
+    return null;
+  }
+
+  /* ── A4 포스터 렌더 ─────────────────────────────────── */
+  const SCHOOL = () => (window.JURYEE_NOTICES_API ? window.JURYEE_NOTICES_API.schoolName() : "주례중학교");
+  const yearLabel = () => {
+    try { return (JSON.parse(localStorage.getItem("jurye.settings.v1") || "{}").year || 2026) + "학년도"; } catch (e) { return "2026학년도"; }
+  };
+
+  function page(inner, footDept) {
+    return `<div class="pg">
+      <div class="pg-head">
+        <div class="pg-school">${esc(SCHOOL())}</div>
+        <div class="pg-year">${esc(yearLabel())}</div>
+      </div>
+      ${inner}
+      <div class="pg-foot">
+        <span>${esc(footDept || "교무기획부")}</span>
+        <span>출력 ${esc(todayISO())}</span>
+      </div>
+    </div>`;
+  }
+
+  function rangeLabel(from, to) {
+    if (!from) return "";
+    const f = parseISO(from);
+    const t = parseISO(to || from);
+    if (iso(f) === iso(t)) return `${f.getFullYear()}.${pad(f.getMonth() + 1)}.${pad(f.getDate())}(${WD[f.getDay()]})`;
+    if (f.getMonth() === t.getMonth()) return `${f.getFullYear()}.${pad(f.getMonth() + 1)}.${pad(f.getDate())}(${WD[f.getDay()]}) ~ ${pad(t.getDate())}(${WD[t.getDay()]})`;
+    return `${f.getFullYear()}.${pad(f.getMonth() + 1)}.${pad(f.getDate())}(${WD[f.getDay()]}) ~ ${pad(t.getMonth() + 1)}.${pad(t.getDate())}(${WD[t.getDay()]})`;
+  }
+
+  /* ① 단축수업 시정표 */
+  function posterShortday(form, footDept) {
+    const d = form.data;
+    const tt = timetableFor(d.preset, d);
+    const rows = tt.rows;
+    const half = Math.ceil(rows.length / 2);
+    const left = rows.slice(0, half);
+    const right = rows.slice(half);
+    const cells = [];
+    for (let i = 0; i < half; i++) {
+      const a = left[i];
+      const b = right[i];
+      cells.push(`<tr>
+        <td class="tt-n ${a && a.lunch ? "lunch" : ""}">${a ? esc(a.name) : ""}</td><td class="tt-t">${a ? esc(a.time) : ""}</td>
+        <td class="tt-n ${b && b.lunch ? "lunch" : ""}">${b ? esc(b.name) : ""}</td><td class="tt-t">${b ? esc(b.time) : ""}</td>
+      </tr>`);
+    }
+    const lunch = rows.find((r) => r.lunch);
+    const periods = rows.filter((r) => /교시$/.test(r.name));
+    const chip = (k, v) => `<span><i>${esc(k)}</i><b>${esc(v)}</b></span>`;
+    const body = `
+      <h1 class="pg-title">단축수업 시정표</h1>
+      <div class="pg-sub">${esc(rangeLabel(d.from, d.to))}${d.reason ? " · " + esc(d.reason) : ""}</div>
+      ${rows.length ? `<div class="pg-strip">
+        ${chip("수업 시정", presetLabel(d.preset).replace(/\s*\(.*\)/, ""))}
+        ${periods.length ? chip("수업 교시", periods.length + "교시") : ""}
+        ${lunch ? chip("점심", lunch.time) : ""}
+        ${tt.end ? chip("하교", tt.end) : ""}
+      </div>` : ""}
+      ${rows.length ? `<table class="pg-table tt"><thead><tr><th>교시</th><th>시각</th><th>교시</th><th>시각</th></tr></thead><tbody>${cells.join("")}</tbody></table>` : ""}
+      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}
+      <div class="pg-line">담당 ______________ &nbsp;&nbsp; 교감 ______________ &nbsp;&nbsp; 교장 ______________</div>`;
+    return page(body, footDept);
+  }
+
+  /* ② 정기고사 일정·과목표 */
+  function posterExam(form, footDept) {
+    const d = form.data;
+    const tt = timetableFor(d.preset, { count: 3 });
+    const rows = tt.rows.filter((r) => /교시$/.test(r.name)).slice(0, 3);
+    const days = d.days || [];
+    const head = `<tr><th class="w-tt">교시</th><th class="w-time">시각</th>${days.map((day) => `<th>${esc(mdw(day.date))}</th>`).join("")}</tr>`;
+    const bodyRows = rows.map((r, i) => `<tr>
+      <td class="tt-n">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td>
+      ${days.map((day) => `<td class="subj">${esc((day.subjects || [])[i] || (i === rows.length - 1 ? "—" : ""))}</td>`).join("")}
+    </tr>`).join("");
+    const inner = `
+      <h1 class="pg-title">${esc(d.name || "정기고사")} 일정·과목표</h1>
+      <div class="pg-sub">${days.length ? days.map((day) => esc(mdw(day.date))).join(" · ") : ""}${d.preset ? " · " + esc(presetLabel(d.preset)) : ""}</div>
+      <table class="pg-table">${head ? `<thead>${head}</thead>` : ""}<tbody>${bodyRows}</tbody></table>
+      <div class="pg-note"><b>유의</b> ${esc(d.note || "시험 시작 10분 전까지 입실하고, 교과서·전자기기는 가방에 넣어 둡니다.")}</div>
+      <div class="pg-line">교무기획부 · 시험 당일 시정은 상황에 따라 조정될 수 있습니다.</div>`;
+    return page(inner, footDept);
+  }
+
+  /* ③ 교내 행사 당일 운영표 */
+  function posterEvent(form, footDept) {
+    const d = form.data;
+    const tt = timetableFor(d.preset, { count: 4 });
+    const ttRows = tt.rows;
+    const roleRows = (d.roles || []).map((r) => `<tr><td class="tt-n">${esc(r.role)}</td><td>${esc(r.who)}</td><td>${esc(r.where)}</td></tr>`).join("");
+    const inner = `
+      <h1 class="pg-title">${esc(d.name || "교내 행사")} 당일 운영표</h1>
+      <div class="pg-sub">${esc(rangeLabel(d.date, d.date))}${d.place ? " · " + esc(d.place) : ""}${d.target ? " · " + esc(d.target) : ""}</div>
+      ${ttRows.length ? `<table class="pg-table tt op-tt"><tbody>
+        ${ttRows.map((r) => `<tr><td class="tt-n ${r.lunch ? "lunch" : ""}">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td></tr>`).join("")}
+      </tbody></table>` : ""}
+      ${roleRows ? `<h2 class="pg-h2">역할 · 동선</h2>
+      <table class="pg-table"><thead><tr><th class="w-role">역할</th><th class="w-who">담당</th><th>위치 · 동선</th></tr></thead><tbody>${roleRows}</tbody></table>` : ""}
+      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}
+      <div class="pg-line">담당 ______________ &nbsp;&nbsp; 교감 ______________ &nbsp;&nbsp; 교장 ______________</div>`;
+    return page(inner, footDept);
+  }
+
+  /* ④ 일반 공지 1장 포스터 */
+  function posterNotice(n, footDept) {
+    const paras = String(n.body || "").split(/\n+/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("");
+    const inner = `
+      <div class="pg-cat">${esc(n.category || "공지")}${n.urgent ? " · 긴급" : ""}</div>
+      <h1 class="pg-title">${esc(n.title)}</h1>
+      <div class="pg-sub">${esc(mdw(n.date))}${n.dept && String(n.author || "").indexOf(n.dept) < 0 ? " · " + esc(n.dept) : ""}${n.author ? " · " + esc(n.author) : ""}</div>
+      <div class="pg-body">${paras}</div>
+      <div class="pg-line">자세한 내용은 교무실(${esc(n.dept || "교무기획부")})로 문의해 주세요.</div>`;
+    return page(inner, footDept || n.dept || "교무기획부");
+  }
+
+  function formPoster(form, footDept) {
+    if (!form || !form.kind) return "";
+    if (form.kind === "shortday") return posterShortday(form, footDept);
+    if (form.kind === "exam") return posterExam(form, footDept);
+    if (form.kind === "event") return posterEvent(form, footDept);
+    return "";
+  }
+
+  function openNoticePoster(n, mode) {
+    const hasForm = !!(n.form && n.form.kind);
+    const html = mode === "form" && hasForm ? formPoster(n.form, n.dept) : posterNotice(n, n.dept);
+    openPoster(html, {
+      title: mode === "form" && hasForm ? "🖨️ 완성본 A4 인쇄 미리보기" : "🖨️ 1장 포스터 인쇄 미리보기",
+      hint: mode === "form" && hasForm
+        ? "공지 + 첨부 서식까지 채운 완성본입니다. 웹 UI 없이 이 한 장만 인쇄/PDF 저장됩니다."
+        : "공지 내용을 교실 게시용 A4 한 장으로 정리했습니다. [인쇄 / PDF 저장]을 누르세요.",
+    });
+  }
+
+  function openPoster(html, opts) {
+    if (!html) { toast("인쇄할 내용이 없습니다."); return; }
+    state.posterHTML = html;
+    $("#posterTitle").textContent = (opts && opts.title) || "🖨️ A4 1장 인쇄 미리보기";
+    $("#posterHint").textContent = (opts && opts.hint) || "웹 UI 없이 A4 한 장으로만 인쇄됩니다.";
+    const prev = $("#posterPreview");
+    prev.innerHTML = html;
+    $("#modalPoster").hidden = false;
+    fitPreview();
+  }
+
+  function fitPreview() {
+    const scroll = $(".poster-scroll");
+    const prev = $("#posterPreview");
+    const scaler = $("#posterScaler");
+    if (!scroll || !prev || !scaler) return;
+    const availW = Math.max(220, scroll.clientWidth - 16);
+    const availH = Math.max(260, (scroll.clientHeight || Math.round(window.innerHeight * 0.6)) - 16);
+    const s = Math.min(1, availW / 733, availH / 1062);
+    prev.style.transform = `scale(${s})`;
+    scaler.style.height = Math.round(1062 * s) + "px";
+    scaler.style.width = Math.round(733 * s) + "px";
+    scaler.style.margin = "0 auto";
+  }
+
+  function printPoster() {
+    const area = $("#printArea");
+    if (!area || !state.posterHTML) return;
+    area.className = "print-area poster";
+    area.innerHTML = state.posterHTML;
+    document.body.classList.add("poster-mode");
+    const clear = () => document.body.classList.remove("poster-mode");
+    window.removeEventListener("afterprint", clear);
+    window.addEventListener("afterprint", clear);
+    setTimeout(() => {
+      window.print();
+      setTimeout(clear, 1500);
+    }, 60);
+  }
+
+  /* ── 상시 서식 2종 ──────────────────────────────────── */
+  const LEAVE_ROWS = [
+    ["연가", "담당교사 → 부장 → 교감 → 교장", "“개인 사유로 연가를 신청합니다.” / “가사 사정으로 연가를 신청합니다.”", "연가 잔여 일수 확인 · 수업 결손 시 보강·보결 대장 정리"],
+    ["병가", "담당교사 → 부장 → 교감 → 교장", "“질병(독감 등)으로 병가를 신청합니다.”", "진단서·처방전 등 증빙 기준은 학교 복무 지침 확인"],
+    ["공가", "담당교사 → 부장 → 교감 → 교장", "“예비군 훈련 참석으로 공가를 신청합니다.”", "훈련·소집 통지서 등 증빙 첨부 · 법정 사유만"],
+    ["조퇴", "담당교사 → 부장 → 교감 → 교장", "“병원 진료로 6교시 후 조퇴합니다.”", "당일 상신 · 남은 수업 보강/보결 처리 확인"],
+    ["외출", "담당교사 → 부장 → 교감 → 교장", "“관공서 업무 처리로 외출합니다.”", "원칙 2시간 이내 · 복귀 시각을 남기고 교문 출입 기록"],
+    ["출장", "담당교사 → 부장 → 교감 → 교장", "“○○ 관내 출장” (출장 명령에 적힌 사유 그대로)", "관내·관외 구분과 결재 단계는 학교 지침 확인 · 출장복명서 제출"],
+  ];
+
+  function posterLeaveGuide(footDept) {
+    const inner = `
+      <h1 class="pg-title">나이스 복무 상신 1장 가이드</h1>
+      <div class="pg-sub">연가 · 병가 · 공가 · 조퇴 · 외출 · 출장 — 결재라인과 사유 예시</div>
+      <table class="pg-table">
+        <thead><tr><th class="w-role">복무</th><th class="w-line">결재라인</th><th>사유(예시)</th><th>유의사항</th></tr></thead>
+        <tbody>${LEAVE_ROWS.map((r) => `<tr><td class="tt-n">${esc(r[0])}</td><td class="small">${esc(r[1])}</td><td class="small">${esc(r[2])}</td><td class="small">${esc(r[3])}</td></tr>`).join("")}</tbody>
+      </table>
+      <div class="pg-note"><b>공통 절차</b> ① 나이스 → 복무 → 해당 복무 신청 ② 결재선은 위 표대로 ③ 사유는 “무엇 때문에”가 보이게 ④ 결재 완료 후 <b>승인 상태</b>를 꼭 확인</div>
+      <div class="pg-note warn">※ 결재 단계·증빙 요건은 학교·교육청 복무 지침에 따라 달라질 수 있습니다. 최종 확인은 교무기획부 복무 담당에게 문의해 주세요.</div>
+      <div class="pg-line">교무기획부 · 내선(       )</div>`;
+    return page(inner, footDept);
+  }
+
+  const EXT_ROWS = [
+    ["교무실 (교무기획부)", "본관 2층", "교무·일과·복무·보결"],
+    ["행정실", "본관 1층", "예산·시설·물품·연금"],
+    ["교장실", "본관 2층", "의전·문서 접수"],
+    ["교감실", "본관 2층", "학사·결재"],
+    ["보건실", "본관 2층", "보건·건강·응급"],
+    ["상담실 (Wee)", "본관 2층", "진로·상담"],
+    ["방송실", "본관 3층", "방송·音향"],
+    ["도서관", "본관 3층", "도서·독서교육"],
+    ["급식실", "급식동 1층", "급식·식생활"],
+    ["체육관 · 강당", "별관 1층", "체육·행사"],
+    ["당직실", "본관 1층", "야간·휴일 당직"],
+  ];
+
+  function posterMapGuide(footDept) {
+    const ext = state.slots.ext || {};
+    const inner = `
+      <h1 class="pg-title">학교 배치도 · 공용 내선번호표</h1>
+      <div class="pg-sub">공용 번호만 표기합니다 · 개인 휴대폰 번호·학생 명렬표는 넣지 않습니다</div>
+      <table class="pg-table">
+        <thead><tr><th class="w-role">장소</th><th class="w-who">위치</th><th>용도</th><th class="w-ext">내선</th></tr></thead>
+        <tbody>${EXT_ROWS.map((r) => {
+          const v = String(ext[r[0]] || "").trim();
+          return `<tr><td class="tt-n">${esc(r[0])}</td><td class="small">${esc(r[1])}</td><td class="small">${esc(r[2])}</td><td class="tt-t">${v ? esc(v) : "—"}</td></tr>`;
+        }).join("")}</tbody>
+      </table>
+      <div class="pg-note"><b>배치도 원본</b> · 내부 구글 드라이브 링크로만 공유합니다. ${state.slots.links && state.slots.links.drawing ? "대시보드 [서식함]에서 열 수 있습니다." : "(링크는 교무부장이 서식함에서 등록)"}</div>
+      <div class="pg-line">교무기획부 · 내선(       )</div>`;
+    return page(inner, footDept);
+  }
+
+  /* 서식함 미리보기용 예시 */
+  const SAMPLES = {
+    shortday: {
+      kind: "shortday",
+      data: { preset: "r5", count: 4, from: "2026-12-16", to: "2026-12-18", reason: "2학기 기말고사", note: "급식은 12:00부터 정상 운영하고, 방과후학교는 13:30에 시작합니다." },
+    },
+    exam: {
+      kind: "exam",
+      data: {
+        name: "2학기 기말고사", preset: "r5",
+        days: [
+          { date: "2026-12-16", subjects: ["국어", "수학", "영어"] },
+          { date: "2026-12-17", subjects: ["과학", "사회", "역사"] },
+          { date: "2026-12-18", subjects: ["도덕", "기술·가정", "체육"] },
+        ],
+        note: "시험 시작 10분 전 입실, 전자기기는 가방에 넣어 둡니다.",
+      },
+    },
+    event: {
+      kind: "event",
+      data: {
+        name: "주례 축제", date: "2026-12-22", place: "강당 · 운동장", target: "전교생", preset: "r5",
+        roles: [
+          { role: "총괄", who: "교무기획부장", where: "중앙 통제실(방송실)" },
+          { role: "무대·음향", who: "학교문화부", where: "강당 무대" },
+          { role: "안전·질서", who: "생활지도부", where: "운동장 입구 · 계단" },
+          { role: "의료·응급", who: "보건교사", where: "보건실 · 강당 뒤 대기" },
+        ],
+        note: "우천 시 강당 프로그램만 운영하고, 학년별 관람 시간을 지켜 주세요.",
+      },
+    },
+  };
+
+  /* ── 서식함 뷰 ──────────────────────────────────────── */
+  function renderForms() {
+    const host = $("#formsView");
+    if (!host) return;
+    const w = canWrite();
+    const ext = state.slots.ext || {};
+    const links = state.slots.links || {};
+    host.innerHTML = `
+      <div class="fm-hero">
+        <div>
+          <div class="fm-kicker">교무기획부 스마트 서식함</div>
+          <h2>🖨️ 공지에 서식을 붙이면, 카드에서 바로 <b>완성본 A4</b>로 인쇄됩니다</h2>
+          <p>웹 화면 없이 교실 게시용 한 장만 나옵니다. 인쇄 창에서 <b>PDF로 저장</b>을 고르면 파일로도 남습니다.${w ? "" : " (지금은 읽기 전용 — 미리보기·인쇄만 됩니다)"}</p>
+        </div>
+        <div class="fm-hero-acts">
+          <button class="btn btn-soft" id="fmPrintLeave">🖨️ 복무 가이드 인쇄</button>
+          <button class="btn btn-soft" id="fmPrintMap">🖨️ 내선번호표 인쇄</button>
+        </div>
+      </div>
+
+      <section class="fm-sec">
+        <h3>① 공지 연동 서식 3종 <span class="cnt">공지 작성 → 첨부 서식 선택</span></h3>
+        <div class="fm-grid">
+          ${Object.keys(FORM_KINDS).map((kind) => `
+            <article class="fm-card">
+              <div class="fm-ic">${FORM_KINDS[kind].icon}</div>
+              <h4>${esc(FORM_KINDS[kind].name)}</h4>
+              <p>${esc(FORM_KINDS[kind].desc)}</p>
+              <div class="fm-acts">
+                <button class="btn btn-ghost btn-xs" data-fm-sample="${kind}">👁 예시 미리보기</button>
+                ${w ? `<button class="btn btn-primary btn-xs" data-fm-new="${kind}">＋ 이 서식으로 공지</button>` : ""}
+              </div>
+            </article>`).join("")}
+        </div>
+      </section>
+
+      <section class="fm-sec">
+        <h3>② 상시 서식 2종 <span class="cnt">언제든 A4 1장 인쇄</span></h3>
+        <div class="fm-grid two">
+          <article class="fm-card">
+            <div class="fm-ic">🧾</div>
+            <h4>나이스 복무 상신 1장 가이드</h4>
+            <p>연가·병가·공가·조퇴·외출·출장별 결재라인과 사유 예시, 유의사항을 한 장에.</p>
+            <div class="fm-acts">
+              <button class="btn btn-ghost btn-xs" data-fm-guide="leave">👁 미리보기</button>
+              <button class="btn btn-primary btn-xs" data-fm-print="leave">🖨️ A4 1장 인쇄</button>
+            </div>
+          </article>
+          <article class="fm-card">
+            <div class="fm-ic">🗺️</div>
+            <h4>학교 배치도 · 공용 내선번호표</h4>
+            <p>교무실·행정실·보건실 등 <b>공용</b> 번호만. 개인 휴대폰·학생 명렬표는 넣지 않고, 배치도는 내부 드라이브 링크로 연결합니다.</p>
+            <div class="fm-acts">
+              <button class="btn btn-ghost btn-xs" data-fm-guide="map">👁 미리보기</button>
+              <button class="btn btn-primary btn-xs" data-fm-print="map">🖨️ A4 1장 인쇄</button>
+            </div>
+            <div class="fm-links">
+              <div class="fm-link-row">
+                <span>🖼 배치도 원본</span>
+                ${links.drawing ? `<a class="btn btn-soft btn-xs" href="${esc(links.drawing)}" target="_blank" rel="noopener">📁 드라이브 열기</a>` : `<span class="hint">링크 미등록</span>`}
+                ${isLeader() ? `<button class="btn btn-ghost btn-xs" data-fm-link="drawing">${links.drawing ? "링크 변경" : "링크 등록"}</button>` : ""}
+              </div>
+              <div class="fm-link-row">
+                <span>📞 내선번호표 원본</span>
+                ${links.extension ? `<a class="btn btn-soft btn-xs" href="${esc(links.extension)}" target="_blank" rel="noopener">📁 드라이브 열기</a>` : `<span class="hint">링크 미등록</span>`}
+                ${isLeader() ? `<button class="btn btn-ghost btn-xs" data-fm-link="extension">${links.extension ? "링크 변경" : "링크 등록"}</button>` : ""}
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="fm-sec">
+        <h3>③ 공용 내선번호 <span class="cnt">교무부장이 채우면 포스터에 그대로 인쇄</span></h3>
+        <div class="ext-grid">
+          ${EXT_ROWS.map((r) => `
+            <label class="ext-row">
+              <span class="ext-place"><b>${esc(r[0])}</b><span>${esc(r[1])} · ${esc(r[2])}</span></span>
+              ${isLeader()
+                ? `<input type="text" inputmode="numeric" maxlength="8" data-ext="${esc(r[0])}" value="${esc(ext[r[0]] || "")}" placeholder="내선">`
+                : `<span class="ext-val">${esc(ext[r[0]] || "—")}</span>`}
+            </label>`).join("")}
+        </div>
+        ${isLeader() ? `<div class="row-btns"><button class="btn btn-primary btn-sm" id="btnExtSave">내선번호 저장</button><span class="hint" id="extMsg"></span></div>` : `<p class="hint">내선번호 입력·수정은 교무부장(?mode=leader)만 할 수 있습니다.</p>`}
+      </section>`;
+  }
+
+  /* ── 설문 / 취합 뷰 ─────────────────────────────────── */
+  function dueBadge(due) {
+    if (!due) return `<span class="due-badge">마감 없음</span>`;
+    const diff = Math.round((parseISO(due) - parseISO(todayISO())) / 86400000);
+    if (diff < 0) return `<span class="due-badge is-over">마감 지남 (${md(due)})</span>`;
+    if (diff === 0) return `<span class="due-badge is-today">오늘 마감 (${md(due)})</span>`;
+    return `<span class="due-badge ${diff <= 2 ? "is-soon" : ""}">마감 ${mdw(due)} · D-${diff}</span>`;
+  }
+
+  function timeLabel(at) {
+    const d = at ? new Date(at) : null;
+    if (!d || isNaN(d)) return "";
+    return `${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function surveyStats(s) {
+    const roster = state.roster.slice();
+    const resp = s.responses || {};
+    const done = roster.filter((n) => resp[n] && resp[n].opt);
+    const missing = roster.filter((n) => !(resp[n] && resp[n].opt));
+    const extra = Object.keys(resp).filter((n) => roster.indexOf(n) < 0);
+    const counts = {};
+    (s.options || []).forEach((o) => { counts[o] = 0; });
+    Object.keys(resp).forEach((n) => { const o = resp[n].opt; if (o) counts[o] = (counts[o] || 0) + 1; });
+    const total = Math.max(1, done.length + extra.length);
+    return { roster, resp, done, missing, extra, counts, total };
+  }
+
+  function surveyCard(s) {
+    const st = surveyStats(s);
+    const mine = st.resp[state.picked] || null;
+    const pct = (o) => Math.round(((st.counts[o] || 0) / st.total) * 100);
+    return `<article class="sv-card" data-sid="${esc(s.id)}">
+      <div class="sv-top">
+        <div class="sv-title-wrap">
+          <b class="sv-title">${esc(s.title)}</b>
+          <div class="sv-meta">${esc(s.author || "")}${s.note ? " · " + esc(s.note) : ""}</div>
+        </div>
+        <div class="sv-badges">
+          ${dueBadge(s.due)}
+          ${isLeader() ? `<button class="btn btn-ghost btn-xs" data-sv-edit="${esc(s.id)}">수정</button>` : ""}
+        </div>
+      </div>
+
+      <div class="sv-respond">
+        <div class="sv-name">
+          <span class="sv-label">내 이름</span>
+          <select data-sv-name="${esc(s.id)}">
+            <option value="">이름 선택</option>
+            ${uniq(state.roster.concat(Object.keys(st.resp))).map((n) => `<option value="${esc(n)}" ${state.picked === n ? "selected" : ""}>${esc(n)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="sv-opts">
+          ${(s.options || []).map((o) => `<button class="sv-opt ${mine && mine.opt === o ? "is-on" : ""}" data-sv-opt="${esc(o)}" data-sv-id="${esc(s.id)}">${esc(o)}</button>`).join("")}
+        </div>
+        <div class="sv-mine">${mine ? `내 응답 · <b>${esc(mine.opt)}</b> (${esc(timeLabel(mine.at))}) — 다른 선택지를 누르면 바뀝니다` : "이름을 고르고 선택지를 한 번 누르면 응답이 끝납니다"}</div>
+      </div>
+
+      ${isLeader() ? `
+      <div class="sv-stats">
+        ${(s.options || []).map((o) => `<div class="sv-bar"><span class="sv-bar-l">${esc(o)}</span><span class="sv-bar-track"><i style="width:${pct(o)}%"></i></span><b>${st.counts[o] || 0}명</b></div>`).join("")}
+        <div class="sv-sum">
+          <span class="ok">완료 <b>${st.done.length + st.extra.length}명</b></span>
+          <span class="no">미제출 <b>${st.missing.length}명</b></span>
+          ${st.extra.length ? `<span class="hint">명단 밖 응답 ${st.extra.length}명</span>` : ""}
+        </div>
+        ${st.missing.length ? `<div class="sv-missing"><b>미제출</b> ${st.missing.map((n) => `<span class="mname">${esc(n)}</span>`).join("")}</div>` : `<div class="sv-missing all-done">🎉 전원 제출 완료</div>`}
+        <div class="row-btns">
+          <button class="btn btn-soft btn-xs" data-sv-copy="${esc(s.id)}">📋 미제출자 재촉 1줄 복사</button>
+        </div>
+      </div>` : `
+      <div class="sv-stats is-staff">
+        <div class="sv-sum"><span class="ok">완료 <b>${st.done.length + st.extra.length}명</b></span><span class="hint">전체 ${state.roster.length}명 · 응답은 교무부장 화면에서 집계됩니다</span></div>
+      </div>`}
+    </article>`;
+  }
+
+  function collectCard(c) {
+    const depts = c.depts || {};
+    const rows = COLLECT_DEPTS.map((d) => {
+      const st = depts[d] || { status: "pending" };
+      const done = st.status === "done";
+      const mineRow = isDept() && myDept() === d;
+      const editable = isLeader() || mineRow;
+      return `<div class="cl-dept ${done ? "is-done" : ""} ${mineRow ? "is-mine" : ""}" data-cl-dept="${esc(d)}">
+        <span class="cl-dname"><i style="background:${DEPT_COLOR[d] || "#94A3B8"}"></i>${esc(d)}</span>
+        <span class="cl-dstat">${done ? "✅ 제출 완료" : "⏳ 미제출"}</span>
+        ${editable
+          ? `<input class="cl-memo" data-cl-memo="${esc(d)}" data-cid="${esc(c.id)}" value="${esc(st.memo || "")}" placeholder="제출 형식·메모 (예: .hwpx 파일명)">
+             <button class="btn btn-ghost btn-xs" data-cl-toggle="${esc(d)}" data-cid="${esc(c.id)}" data-next="${done ? "pending" : "done"}">${done ? "미제출로" : "✅ 제출 완료"}</button>`
+          : `<span class="cl-memo-ro">${esc(st.memo || "—")}</span>`}
+      </div>`;
+    }).join("");
+    const doneN = COLLECT_DEPTS.filter((d) => (depts[d] || {}).status === "done").length;
+    const missing = COLLECT_DEPTS.filter((d) => (depts[d] || {}).status !== "done");
+    const canNudge = isLeader() || (isDept() && (depts[myDept()] || {}).status !== "done");
+    return `<article class="cl-card" data-cid="${esc(c.id)}">
+      <div class="cl-top">
+        <div class="cl-title-wrap">
+          <b class="cl-title">${esc(c.title)}</b>
+          <div class="cl-meta">${esc(c.author || "")}${c.fmt ? " · 제출 형식 " + esc(c.fmt) : ""}</div>
+        </div>
+        <div class="sv-badges">
+          ${dueBadge(c.due)}
+          ${isLeader() ? `<button class="btn btn-ghost btn-xs" data-cl-edit="${esc(c.id)}">수정</button>` : ""}
+        </div>
+      </div>
+      ${c.note ? `<div class="cl-note">${esc(c.note)}</div>` : ""}
+      <div class="cl-links">
+        ${c.driveUrl
+          ? `<a class="btn btn-soft btn-xs" href="${esc(c.driveUrl)}" target="_blank" rel="noopener">📁 구글 드라이브 공유 폴더 열기</a>`
+          : `<span class="hint">드라이브 폴더 링크가 아직 없습니다${isLeader() ? " — 수정에서 넣을 수 있습니다" : ""}</span>`}
+      </div>
+      <div class="cl-depts">${rows}</div>
+      <div class="cl-foot">
+        <span class="cl-sum">제출 <b>${doneN}</b> / ${COLLECT_DEPTS.length}${missing.length ? ` · 미제출 ${missing.map((d) => `<span class="mname">${esc(d)}</span>`).join(" ")}` : " · 🎉 전 부서 제출 완료"}</span>
+        ${canNudge ? `<button class="btn btn-soft btn-xs" data-cl-copy="${esc(c.id)}">📋 미제출 부서 재촉 복사</button>` : ""}
+      </div>
+    </article>`;
+  }
+
+  function renderSurveyView() {
+    const host = $("#surveyView");
+    if (!host) return;
+    if (state.picked === "" ) state.picked = myName();
+    const surveys = state.surveys.slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    const collects = state.collects.slice().sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
+    host.innerHTML = `
+      <div class="sv-hero">
+        <div>
+          <div class="fm-kicker">실시간 교직원 설문 · 부서 자료 취합</div>
+          <h2>📊 설문은 <b>이름 고르고 1클릭</b>, 취합은 <b>부서별 ✅/⏳</b>로 한눈에</h2>
+          <p>${isLeader()
+            ? "교무부장 화면입니다 — 완료·미제출자가 이름까지 집계되고, 재촉 문구를 1줄로 복사할 수 있습니다."
+            : isDept()
+              ? esc(myDept()) + " 부서장 화면입니다 — 부장회의 뷰 열람, 본인 부서 공지·취합 상태 변경이 됩니다."
+              : "일반 교직원 화면입니다 — 설문 응답만 가능하고, 작성·집계 화면은 보이지 않습니다."}</p>
+        </div>
+        <div class="fm-hero-acts">
+          ${isLeader() ? `<button class="btn btn-primary btn-sm" id="btnSurveyNew">＋ 설문 올리기</button>` : ""}
+          ${isLeader() ? `<button class="btn btn-soft btn-sm" id="btnCollectNew">＋ 취합 건 만들기</button>` : ""}
+        </div>
+      </div>
+
+      <section class="sv-section">
+        <h3>📊 교직원 설문 <span class="cnt">${surveys.length}건${isLeader() ? " · 미제출자 체크" : ""}</span></h3>
+        ${surveys.length ? surveys.map(surveyCard).join("") : `<div class="b-card sv-empty">아직 올라온 설문이 없습니다.${isLeader() ? " [＋ 설문 올리기]로 첫 설문을 만들어 보세요." : ""}</div>`}
+      </section>
+
+      <section class="sv-section">
+        <h3>📥 부서 자료 취합함 <span class="cnt">${collects.length}건 · 5개 부서 + 1~3학년부</span></h3>
+        ${collects.length ? collects.map(collectCard).join("") : `<div class="b-card sv-empty">진행 중인 취합이 없습니다.${isLeader() ? " [＋ 취합 건 만들기]로 추가하세요." : ""}</div>`}
+      </section>`;
+  }
+
+  /* ── 설문 응답·집계 동작 ───────────────────────────── */
+  function respond(sid, opt) {
+    const s = state.surveys.find((x) => x.id === sid);
+    if (!s) return;
+    if (!state.picked) {
+      toast("먼저 내 이름을 골라 주세요.");
+      const sel = document.querySelector('[data-sv-name="' + sid + '"]');
+      if (sel) sel.focus();
+      return;
+    }
+    s.responses = s.responses || {};
+    const name = state.picked;
+    const prev = s.responses[name];
+    s.responses[name] = { opt: opt, at: new Date().toISOString() };
+    pushSurveys();
+    renderSurveyView();
+    const st = surveyStats(s);
+    const rest = st.missing.length;
+    toast(prev ? `${name} · ${opt}로 바꿨습니다.` : `${name} · ${opt} 응답 완료${isLeader() ? ` (미제출 ${rest}명)` : ""}`);
+  }
+
+  function copyMissing(sid) {
+    const s = state.surveys.find((x) => x.id === sid);
+    if (!s) return;
+    const st = surveyStats(s);
+    if (!st.missing.length) { toast("미제출자가 없습니다."); return; }
+    const url = window.JURYEE_NOTICES_API ? window.JURYEE_NOTICES_API.BOARD_URL : "https://pjk5411.github.io/jurye-board/";
+    const txt = `[${SCHOOL()} 교무공지] [설문] ${s.title} — 아직 응답하지 않은 선생님께 안내드립니다.`
+      + `${s.due ? ` 마감 ${mdw(s.due)}.` : ""}`
+      + ` 미제출 ${st.missing.length}명: ${st.missing.join(", ")}.`
+      + ` (대시보드 > 📊 설문/취합: ${url})`;
+    copyText(txt, `미제출 ${st.missing.length}명 재촉 문구를 복사했습니다.`);
+  }
+
+  function copyCollectMissing(cid) {
+    const c = state.collects.find((x) => x.id === cid);
+    if (!c) return;
+    const depts = c.depts || {};
+    const missing = COLLECT_DEPTS.filter((d) => (depts[d] || {}).status !== "done");
+    if (!missing.length) { toast("미제출 부서가 없습니다."); return; }
+    const url = window.JURYEE_NOTICES_API ? window.JURYEE_NOTICES_API.BOARD_URL : "https://pjk5411.github.io/jurye-board/";
+    const txt = `[${SCHOOL()} 교무공지] [취합] ${c.title} — 제출 부탁드립니다.`
+      + `${c.fmt ? ` 형식 ${c.fmt}.` : ""}${c.due ? ` 마감 ${mdw(c.due)}.` : ""}`
+      + ` 미제출: ${missing.join(", ")}.`
+      + (c.driveUrl ? ` 제출 폴더: ${c.driveUrl}` : "")
+      + ` (대시보드 > 📊 설문/취합: ${url})`;
+    copyText(txt, `미제출 ${missing.length}개 부서 재촉 문구를 복사했습니다.`);
+  }
+
+  function toggleCollect(cid, dept, next) {
+    const c = state.collects.find((x) => x.id === cid);
+    if (!c) return;
+    if (!(isLeader() || (isDept() && myDept() === dept))) { toast("본인 부서 상태만 바꿀 수 있습니다."); return; }
+    c.depts = c.depts || {};
+    c.depts[dept] = Object.assign({ status: "pending", memo: "", at: "" }, c.depts[dept] || {});
+    c.depts[dept].status = next === "done" ? "done" : "pending";
+    c.depts[dept].at = next === "done" ? new Date().toISOString() : "";
+    const memoEl = document.querySelector('[data-cl-memo="' + dept + '"][data-cid="' + cid + '"]');
+    if (memoEl) c.depts[dept].memo = memoEl.value.trim();
+    pushCollect();
+    renderSurveyView();
+    toast(`${dept} · ${next === "done" ? "제출 완료로 표시했습니다." : "미제출로 되돌렸습니다."}`);
+  }
+
+  function setCollectMemo(cid, dept, value) {
+    const c = state.collects.find((x) => x.id === cid);
+    if (!c) return;
+    if (!(isLeader() || (isDept() && myDept() === dept))) return;
+    c.depts = c.depts || {};
+    c.depts[dept] = Object.assign({ status: "pending", memo: "" }, c.depts[dept] || {});
+    c.depts[dept].memo = value;
+    pushCollect();
+  }
+
+  /* ── 설문/취합 만들기 모달 ─────────────────────────── */
+  function openSurveyModal(s) {
+    if (!isLeader()) { toast("설문 작성은 교무부장(?mode=leader)만 됩니다."); return; }
+    state.editingSurvey = s || null;
+    $("#surveyModalTitle").textContent = s ? "설문 수정" : "설문 올리기";
+    $("#svTitle").value = s ? s.title : "";
+    $("#svOptions").value = s ? (s.options || []).join("\n") : "참석\n불참\n조퇴";
+    $("#svDue").value = s ? s.due || "" : "";
+    $("#svNote").value = s ? s.note || "" : "";
+    $("#svMsg").textContent = "";
+    $("#svDelete").hidden = !s;
+    $("#modalSurvey").hidden = false;
+    setTimeout(() => { try { $("#svTitle").focus(); } catch (e) {} }, 40);
+  }
+
+  function submitSurvey(e) {
+    e.preventDefault();
+    if (!isLeader()) return;
+    const title = $("#svTitle").value.trim();
+    const options = parseLine($("#svOptions").value);
+    if (!title) { $("#svMsg").textContent = "설문 제목을 적어 주세요."; return; }
+    if (options.length < 2) { $("#svMsg").textContent = "선택지를 두 개 이상 넣어 주세요."; return; }
+    const prev = state.editingSurvey;
+    const item = {
+      id: prev ? prev.id : uid("sv"),
+      title: title,
+      options: options,
+      due: $("#svDue").value || "",
+      note: $("#svNote").value.trim(),
+      author: prev ? prev.author : (myDept() || "교무기획부"),
+      createdAt: prev ? prev.createdAt : new Date().toISOString(),
+      responses: prev ? prev.responses || {} : {},
+    };
+    if (prev) {
+      const i = state.surveys.findIndex((x) => x.id === prev.id);
+      if (i >= 0) state.surveys[i] = item;
+    } else {
+      state.surveys.unshift(item);
+    }
+    pushSurveys();
+    $("#modalSurvey").hidden = true;
+    state.editingSurvey = null;
+    renderSurveyView();
+    toast(prev ? "설문을 고쳤습니다." : "설문을 올렸습니다 — 교직원은 이름 고르고 1클릭으로 응답합니다.");
+  }
+
+  function deleteSurvey() {
+    const s = state.editingSurvey;
+    if (!s) return;
+    if (!confirm(`「${s.title}」 설문을 지울까요? 응답 ${Object.keys(s.responses || {}).length}건도 함께 사라집니다.`)) return;
+    state.surveys = state.surveys.filter((x) => x.id !== s.id);
+    pushSurveys();
+    $("#modalSurvey").hidden = true;
+    state.editingSurvey = null;
+    renderSurveyView();
+    toast("설문을 지웠습니다.");
+  }
+
+  function openCollectModal(c) {
+    if (!isLeader()) { toast("취합 건 만들기는 교무부장(?mode=leader)만 됩니다."); return; }
+    state.editingCollect = c || null;
+    $("#collectModalTitle").textContent = c ? "취합 건 수정" : "취합 건 만들기";
+    $("#clTitle").value = c ? c.title : "";
+    $("#clFmt").value = c ? c.fmt || "" : "";
+    $("#clDue").value = c ? c.due || "" : "";
+    $("#clDrive").value = c ? c.driveUrl || "" : "";
+    $("#clNote").value = c ? c.note || "" : "";
+    $("#clMsg").textContent = "";
+    $("#clDelete").hidden = !c;
+    $("#modalCollect").hidden = false;
+  }
+
+  function submitCollect(e) {
+    e.preventDefault();
+    if (!isLeader()) return;
+    const title = $("#clTitle").value.trim();
+    if (!title) { $("#clMsg").textContent = "취합 제목을 적어 주세요."; return; }
+    const prev = state.editingCollect;
+    const depts = prev ? Object.assign({}, prev.depts || {}) : {};
+    COLLECT_DEPTS.forEach((d) => { if (!depts[d]) depts[d] = { status: "pending", memo: "", at: "" }; });
+    const item = {
+      id: prev ? prev.id : uid("cl"),
+      title: title,
+      fmt: $("#clFmt").value.trim(),
+      due: $("#clDue").value || "",
+      driveUrl: $("#clDrive").value.trim(),
+      note: $("#clNote").value.trim(),
+      author: prev ? prev.author : (myDept() || "교무기획부"),
+      createdAt: prev ? prev.createdAt : new Date().toISOString(),
+      depts: depts,
+    };
+    if (prev) {
+      const i = state.collects.findIndex((x) => x.id === prev.id);
+      if (i >= 0) state.collects[i] = item;
+    } else {
+      state.collects.unshift(item);
+    }
+    pushCollect();
+    $("#modalCollect").hidden = true;
+    state.editingCollect = null;
+    renderSurveyView();
+    toast(prev ? "취합 건을 고쳤습니다." : "취합 건을 만들었습니다 — 부서별 ✅/⏳로 확인하세요.");
+  }
+
+  function deleteCollect() {
+    const c = state.editingCollect;
+    if (!c) return;
+    if (!confirm(`「${c.title}」 취합 건을 지울까요?`)) return;
+    state.collects = state.collects.filter((x) => x.id !== c.id);
+    pushCollect();
+    $("#modalCollect").hidden = true;
+    state.editingCollect = null;
+    renderSurveyView();
+    toast("취합 건을 지웠습니다.");
+  }
+
+  /* ── 대결·결재라인 배너 ────────────────────────────── */
+  function renderActing() {
+    const box = $("#actingBanner");
+    if (!box) return;
+    const a = state.acting || {};
+    const show = !!a.on && (a.lines || []).some((l) => l.role);
+    box.hidden = !show;
+    document.body.classList.toggle("has-acting", show);
+    if (!show) { box.innerHTML = ""; return; }
+    const d = a.date ? parseISO(a.date) : null;
+    const lines = (a.lines || []).filter((l) => l.role);
+    box.innerHTML = `<div class="ab-inner">
+      <span class="ab-tag">📌 오늘의 결재</span>
+      ${d && !isNaN(d) ? `<span class="ab-date">${d.getMonth() + 1}.${d.getDate()}(${WD[d.getDay()]})</span>` : ""}
+      ${lines.map((l) => `<span class="ab-line"><b>${esc(l.role)}</b> ${esc(l.state || "부재")}${l.delegate ? ` <span class="ab-arrow">→</span> <b class="ab-del">${esc(l.delegate)}</b> 대결` : ""}</span>`).join('<span class="ab-sep">·</span>')}
+      ${a.note ? `<span class="ab-note">${esc(a.note)}</span>` : ""}
+      ${canWrite() ? `<button class="btn btn-ghost btn-xs" id="abEdit">✎ ${isLeader() ? "대결 라인 편집" : "보기"}</button>` : ""}
+    </div>`;
+  }
+
+  function openActingEditor() {
+    if (!isLeader()) { toast("대결·결재라인 편집은 교무부장(?mode=leader)만 됩니다."); return; }
+    const a = state.acting || { lines: [] };
+    $("#acOn").checked = !!a.on;
+    $("#acDate").value = a.date || todayISO();
+    $("#acNote").value = a.note || "";
+    const rows = (a.lines && a.lines.length ? a.lines : [{ role: "교감", state: "", delegate: "" }]).map((l) => actingRow(l)).join("");
+    $("#acRows").innerHTML = rows;
+    $("#modalActing").hidden = false;
+  }
+  function actingRow(l) {
+    return `<div class="ac-row">
+      <input type="text" data-ac="role" maxlength="12" value="${esc(l.role || "")}" placeholder="교감">
+      <input type="text" data-ac="state" maxlength="20" value="${esc(l.state || "")}" placeholder="관내 출장 / 연가">
+      <input type="text" data-ac="delegate" maxlength="16" value="${esc(l.delegate || "")}" placeholder="대결자 (교무기획부장)">
+      <button type="button" class="btn btn-ghost btn-xs" data-ac-del>✕</button>
+    </div>`;
+  }
+  function submitActing(e) {
+    e.preventDefault();
+    const lines = $$("#acRows .ac-row").map((row) => ({
+      role: $('[data-ac="role"]', row).value.trim(),
+      state: $('[data-ac="state"]', row).value.trim(),
+      delegate: $('[data-ac="delegate"]', row).value.trim(),
+    })).filter((l) => l.role);
+    state.acting = { on: $("#acOn").checked, date: $("#acDate").value || todayISO(), note: $("#acNote").value.trim(), lines: lines };
+    pushActing();
+    $("#modalActing").hidden = true;
+    renderActing();
+    toast("대결 라인을 저장했습니다.");
+  }
+
+  /* ── 설정: 교원 명단 ───────────────────────────────── */
+  function renderRosterEditor() {
+    const ta = $("#rosterArea");
+    if (!ta) return;
+    ta.value = state.roster.join("\n");
+    ta.disabled = !isLeader();
+    const msg = $("#rosterMsg");
+    if (msg) msg.textContent = isLeader() ? "" : "읽기 전용 — 명단 편집은 교무부장(?mode=leader)만 됩니다.";
+    const btn = $("#btnRosterSave");
+    if (btn) btn.hidden = !isLeader();
+    const rb = $("#btnRosterReset");
+    if (rb) rb.hidden = !isLeader();
+  }
+  function saveRoster() {
+    if (!isLeader()) { toast("교원 명단 편집은 교무부장만 됩니다."); return; }
+    const list = parseLine($("#rosterArea").value);
+    if (list.length < 2) { $("#rosterMsg").textContent = "두 명 이상 넣어 주세요."; return; }
+    state.roster = uniq(list);
+    pushRoster();
+    renderRosterEditor();
+    renderSurveyView();
+    $("#rosterMsg").textContent = `${state.roster.length}명 명단을 저장했습니다.`;
+    toast(`교원 명단 ${state.roster.length}명 저장`);
+  }
+
+  /* ── 시트 kv 병합 ───────────────────────────────────── */
+  function mergeSurveys(local, remote) {
+    const map = new Map();
+    (remote || []).forEach((s) => map.set(s.id, JSON.parse(JSON.stringify(s))));
+    (local || []).forEach((s) => {
+      if (!map.has(s.id)) { map.set(s.id, s); return; }
+      const r = map.get(s.id);
+      r.responses = r.responses || {};
+      const lr = s.responses || {};
+      Object.keys(lr).forEach((n) => {
+        const a = lr[n] || {};
+        const b = r.responses[n] || {};
+        if (!b.at || String(a.at || "") > String(b.at || "")) r.responses[n] = a;
+      });
+      if (!r.title && s.title) r.title = s.title;
+    });
+    return Array.from(map.values());
+  }
+
+  function applyRemote(kv) {
+    if (!kv || typeof kv !== "object") return;
+    let changed = false;
+    if (Array.isArray(kv.surveys)) { state.surveys = mergeSurveys(state.surveys, kv.surveys); save(K.surveys, state.surveys); changed = true; }
+    if (Array.isArray(kv.collect)) { state.collects = kv.collect; save(K.collect, state.collects); changed = true; }
+    if (kv.roster && Array.isArray(kv.roster.list)) { state.roster = kv.roster.list; save(K.roster, state.roster); changed = true; }
+    if (kv.acting && typeof kv.acting === "object") { state.acting = kv.acting; save(K.acting, state.acting); changed = true; }
+    if (kv.slots && typeof kv.slots === "object") { state.slots = kv.slots; save(K.slots, state.slots); changed = true; }
+    if (changed) renderAllV4();
+  }
+
+  /* ── 렌더/이벤트 ───────────────────────────────────── */
+  function renderAllV4() {
+    renderActing();
+    renderForms();
+    renderSurveyView();
+    renderRosterEditor();
+    const mode = document.body.dataset.v4mode || "";
+    if (mode && state.posterHTML) { /* 미리보기 유지 */ }
+  }
+
+  function renderCurrentView() {
+    const active = $(".mode-tab.is-active");
+    const mode = active ? active.dataset.mode : "";
+    if (mode === "forms") renderForms();
+    if (mode === "survey") renderSurveyView();
+  }
+
+  function bind() {
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+
+      /* 포스터 */
+      if (t.closest("[data-pclose]")) { $("#modalPoster").hidden = true; return; }
+      if (t.closest("#btnPosterPrint")) { printPoster(); return; }
+
+      /* 서식함 */
+      const newFm = t.closest("[data-fm-new]");
+      if (newFm) {
+        const kind = newFm.dataset.fmNew;
+        const api = window.JURYEE_NOTICES_API;
+        if (!api) return;
+        api.openForm(null, kind);
+        const ttl = { shortday: "단축수업 시정 안내", exam: "정기고사 일정·과목표 안내", event: "교내 행사 당일 운영 안내" }[kind] || "안내";
+        const tEl = $("#nfTitle");
+        if (tEl && !tEl.value) tEl.value = ttl;
+        const sel = $("#nfFormType");
+        if (sel) sel.value = kind;
+        api.renderFormFields();
+        return;
+      }
+      const sample = t.closest("[data-fm-sample]");
+      if (sample) {
+        const kind = sample.dataset.fmSample;
+        openPoster(formPoster(SAMPLES[kind], "교무기획부"), {
+          title: "🖨️ " + FORM_KINDS[kind].name + " 예시",
+          hint: "예시 값으로 만든 포스터입니다. 실제 공지에 붙이면 입력한 값으로 인쇄됩니다.",
+        });
+        return;
+      }
+      const guide = t.closest("[data-fm-guide]");
+      if (guide) {
+        const kind = guide.dataset.fmGuide;
+        openPoster(kind === "leave" ? posterLeaveGuide("교무기획부") : posterMapGuide("교무기획부"), {
+          title: kind === "leave" ? "🖨️ 나이스 복무 상신 가이드" : "🖨️ 학교 배치도 · 공용 내선번호표",
+          hint: "상시 서식입니다. 언제든 같은 내용으로 A4 1장 인쇄할 수 있습니다.",
+        });
+        return;
+      }
+      const pr = t.closest("[data-fm-print]");
+      if (pr) {
+        const kind = pr.dataset.fmPrint;
+        state.posterHTML = kind === "leave" ? posterLeaveGuide("교무기획부") : posterMapGuide("교무기획부");
+        printPoster();
+        toast("인쇄 창을 열었습니다 — ‘PDF로 저장’을 고르면 파일이 됩니다.");
+        return;
+      }
+      if (t.closest("#fmPrintLeave")) { state.posterHTML = posterLeaveGuide("교무기획부"); printPoster(); return; }
+      if (t.closest("#fmPrintMap")) { state.posterHTML = posterMapGuide("교무기획부"); printPoster(); return; }
+      const linkBtn = t.closest("[data-fm-link]");
+      if (linkBtn) {
+        if (!isLeader()) { toast("링크 등록은 교무부장만 됩니다."); return; }
+        const key = linkBtn.dataset.fmLink;
+        const cur = (state.slots.links || {})[key] || "";
+        const v = prompt("내부 구글 드라이브 링크(https://drive.google.com/…)를 붙여넣어 주세요.\n개인정보가 담긴 자료는 ‘보기’ 권한으로 공유하세요.", cur);
+        if (v === null) return;
+        const url = String(v).trim();
+        if (url && !/^https?:\/\//i.test(url)) { toast("http(s) 주소만 등록할 수 있습니다."); return; }
+        state.slots.links = state.slots.links || {};
+        state.slots.links[key] = url;
+        pushSlots();
+        renderForms();
+        toast(url ? "링크를 저장했습니다." : "링크를 지웠습니다.");
+        return;
+      }
+      if (t.closest("#btnExtSave")) {
+        if (!isLeader()) return;
+        const ext = {};
+        $$("[data-ext]").forEach((inp) => { const v = inp.value.trim(); if (v) ext[inp.dataset.ext] = v; });
+        state.slots.ext = ext;
+        pushSlots();
+        renderForms();
+        toast("내선번호를 저장했습니다.");
+        return;
+      }
+
+      /* 대결 배너 */
+      if (t.closest("#abEdit")) { if (isLeader()) openActingEditor(); else toast("대결 라인은 교무부장이 편집합니다 — 지금 화면은 " + role().label + "입니다."); return; }
+      if (t.closest("[data-ac-del]")) { const row = t.closest(".ac-row"); if (row) row.remove(); return; }
+      if (t.closest("#acAddRow")) {
+        const box = $("#acRows");
+        const div = document.createElement("div");
+        div.className = "ac-row";
+        div.innerHTML = actingRow({}).replace(/^<div class="ac-row">/, "").replace(/<\/div>$/, "");
+        box.appendChild(div);
+        return;
+      }
+      if (t.closest("[data-aclose]")) { $("#modalActing").hidden = true; return; }
+
+      /* 설문 */
+      if (t.closest("#btnSurveyNew")) { openSurveyModal(null); return; }
+      if (t.closest("[data-sclose]")) { $("#modalSurvey").hidden = true; state.editingSurvey = null; return; }
+      if (t.closest("#svDelete")) { deleteSurvey(); return; }
+      const svEdit = t.closest("[data-sv-edit]");
+      if (svEdit) { const s = state.surveys.find((x) => x.id === svEdit.dataset.svEdit); if (s) openSurveyModal(s); return; }
+      const svOpt = t.closest("[data-sv-opt]");
+      if (svOpt) { respond(svOpt.dataset.svId, svOpt.dataset.svOpt); return; }
+      const svCopy = t.closest("[data-sv-copy]");
+      if (svCopy) { copyMissing(svCopy.dataset.svCopy); return; }
+
+      /* 취합 */
+      if (t.closest("#btnCollectNew")) { openCollectModal(null); return; }
+      if (t.closest("[data-cclose]")) { $("#modalCollect").hidden = true; state.editingCollect = null; return; }
+      if (t.closest("#clDelete")) { deleteCollect(); return; }
+      const clEdit = t.closest("[data-cl-edit]");
+      if (clEdit) { const c = state.collects.find((x) => x.id === clEdit.dataset.clEdit); if (c) openCollectModal(c); return; }
+      const clTog = t.closest("[data-cl-toggle]");
+      if (clTog) { toggleCollect(clTog.dataset.cid, clTog.dataset.clToggle, clTog.dataset.next); return; }
+      const clCopy = t.closest("[data-cl-copy]");
+      if (clCopy) { copyCollectMissing(clCopy.dataset.clCopy); return; }
+
+      /* 교원 명단 */
+      if (t.closest("#btnRosterSave")) { saveRoster(); return; }
+      if (t.closest("#btnRosterReset")) {
+        if (!isLeader()) return;
+        if (!confirm("교원 명단을 샘플 24명으로 되돌릴까요?")) return;
+        state.roster = (SEED.roster || []).slice();
+        pushRoster();
+        renderRosterEditor();
+        renderSurveyView();
+        toast("샘플 명단으로 되돌렸습니다.");
+        return;
+      }
+    });
+
+    document.addEventListener("change", (e) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      if (t.matches("[data-sv-name]")) {
+        state.picked = t.value;
+        renderSurveyView();
+        return;
+      }
+      if (t.matches("[data-cl-memo]")) {
+        setCollectMemo(t.dataset.cid, t.dataset.clMemo, t.value.trim());
+        toast(t.dataset.clMemo + " 메모를 저장했습니다.");
+        return;
+      }
+      if (t.id === "nfFormType") { renderFormPreview(); return; }
+      if (t.matches('[data-ff="preset"]')) {
+        const box = $("#nfFormFields .ff-custom");
+        if (box) box.hidden = t.value !== "custom";
+        renderFormPreview();
+        return;
+      }
+      if (t.closest("#nfFormFields")) { renderFormPreview(); return; }
+    });
+
+    document.addEventListener("input", (e) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      if (t.closest("#nfFormFields")) renderFormPreview();
+    });
+
+    $("#surveyForm") && $("#surveyForm").addEventListener("submit", submitSurvey);
+    $("#collectForm") && $("#collectForm").addEventListener("submit", submitCollect);
+    $("#actingForm") && $("#actingForm").addEventListener("submit", submitActing);
+
+    document.addEventListener("jurye:leader", () => { renderActing(); renderForms(); renderSurveyView(); renderRosterEditor(); });
+    document.addEventListener("jurye:settings", () => { renderRosterEditor(); });
+    document.addEventListener("jurye:restore", () => {
+      state.surveys = load(K.surveys, null) || state.surveys;
+      state.collects = load(K.collect, null) || state.collects;
+      state.roster = load(K.roster, null) || state.roster;
+      state.acting = load(K.acting, null) || state.acting;
+      state.slots = load(K.slots, null) || state.slots;
+      renderAllV4();
+    });
+    document.addEventListener("jurye:mode", (ev) => {
+      const mode = ev.detail && ev.detail.mode;
+      if (mode === "forms") renderForms();
+      if (mode === "survey") renderSurveyView();
+    });
+    document.addEventListener("jurye:remote", (ev) => {
+      applyRemote(ev.detail && ev.detail.kv);
+    });
+    window.addEventListener("resize", () => { if (!$("#modalPoster").hidden) fitPreview(); });
+  }
+
+  function init() {
+    if (!$("#view-survey") && !$("#view-forms")) return;
+    bind();
+    renderAllV4();
+    /* 서식함·설문 탭이 기본이 아니어도 내부는 그려 둡니다 (전환 즉시 표시) */
+    if ($("#view-forms") && $("#view-forms").hidden) renderForms();
+    if ($("#view-survey") && $("#view-survey").hidden) renderSurveyView();
+  }
+
+  window.JURYEE_V4_API = {
+    openNoticePoster: openNoticePoster,
+    formFieldsHTML: formFieldsHTML,
+    readFormData: readFormData,
+    formPoster: formPoster,
+    renderForms: renderForms,
+    renderSurveyView: renderSurveyView,
+    state: state,
+  };
+
+  let booted = false;
+  function boot() { if (booted) return; booted = true; try { init(); } catch (e) { console.error("[v4]", e); } }
+  document.addEventListener("DOMContentLoaded", boot);
+  if (document.readyState !== "loading") boot();
+})();
