@@ -369,7 +369,7 @@
       counts[d.getMonth() + 1] = (counts[d.getMonth() + 1] || 0) + 1;
     });
     $("#monthTabs").innerHTML = tabs
-      .map((t) => `<button class="mt ${state.month === t.k ? "is-active" : ""}" data-month="${t.k}">${t.label}${t.k === "all" ? "" : `<span class="mt-n">${counts[Number(t.k)] || 0}</span>`}</button>`)
+      .map((t) => `<button class="mt ${state.month === t.k ? "is-active" : ""}" data-month="${t.k}">${t.label}${t.k === "all" ? "" : `<span class="mt-n"> ${counts[Number(t.k)] || 0}</span>`}</button>`)
       .join("");
     renderDeptChips();
 
@@ -633,6 +633,13 @@
     if (mode === "timeline") renderTimeline();
     if (mode === "meeting") renderMeeting();
     if (mode === "sheet") renderSheet();
+    if (mode !== "timeline") {
+      const el = $("#view-" + mode);
+      setTimeout(() => {
+        const y = el.getBoundingClientRect().top + window.scrollY - 118;
+        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+      }, 40);
+    }
   }
 
   function renderAll() {

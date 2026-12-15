@@ -246,7 +246,7 @@ window.JURYEE_DATA = {
    "place": "강당·각 반",
    "kind": "행사",
    "note": "1교시 학급경영/입학식 · 2교시 입학식(방송)",
-   "owner": "교무기획부",
+   "owner": "윤OO 부장",
    "source": "plan"
   },
   {
@@ -262,7 +262,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "학사일정표 표기",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -278,7 +278,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "학사일정표 표기",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -294,7 +294,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "학사일정표 표기",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -310,7 +310,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "학사일정표 표기(금6)",
-   "owner": "교육복지부",
+   "owner": "임OO 부장",
    "source": "plan"
   },
   {
@@ -326,7 +326,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "4.29.(수)~4.30.(목)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -390,7 +390,7 @@ window.JURYEE_DATA = {
    "place": "운동장·체육관",
    "kind": "행사",
    "note": "학사일정표 표기(금)",
-   "owner": "생활지도부",
+   "owner": "유OO 부장",
    "source": "plan"
   },
   {
@@ -438,7 +438,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "2학년부장 총괄",
-   "owner": "생활지도부",
+   "owner": "유OO 부장",
    "source": "plan"
   },
   {
@@ -455,7 +455,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "학사일정표 표기(금)",
-   "owner": "생활지도부 · 교육연구부",
+   "owner": "유OO 부장 · 황OO 부장",
    "source": "plan"
   },
   {
@@ -471,7 +471,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "수업",
    "note": "학사일정표 표기(금12)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -487,7 +487,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "6.29.(월)~6.30.(화)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -503,7 +503,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "수업",
    "note": "학사일정표 표기(목)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -519,7 +519,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "수업",
    "note": "학사일정표 표기(금16)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -535,7 +535,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "수업",
    "note": "학사일정표 표기(목)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -567,7 +567,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "",
-   "owner": "교무기획부",
+   "owner": "윤OO 부장",
    "source": "plan"
   },
   {
@@ -615,7 +615,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "학사일정표 표기",
-   "owner": "교무기획부",
+   "owner": "윤OO 부장",
    "source": "plan"
   },
   {
@@ -631,7 +631,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "학사일정표 표기(목)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -647,7 +647,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -663,7 +663,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -679,7 +679,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -695,7 +695,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -711,7 +711,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "수업",
    "note": "학사일정표 표기(금4)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -743,7 +743,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "9.29.(화)~9.30.(수)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -791,7 +791,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "3학년부장 주관 · 학부모 청렴연수 병행",
-   "owner": "생활지도부",
+   "owner": "유OO 부장",
    "source": "plan"
   },
   {
@@ -807,7 +807,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "학사일정표 표기(금7)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -823,7 +823,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "10.26.(월)~10.27.(화)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -839,7 +839,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "수업",
    "note": "학사일정표 표기(금11)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -855,7 +855,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "학사일정표 표기(목)",
-   "owner": "학교문화부",
+   "owner": "홍OO 부장",
    "source": "plan"
   },
   {
@@ -871,7 +871,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "평가",
    "note": "12.2.(수)~12.3.(목)",
-   "owner": "교육연구부",
+   "owner": "황OO 부장",
    "source": "plan"
   },
   {
@@ -887,7 +887,7 @@ window.JURYEE_DATA = {
    "place": "",
    "kind": "행사",
    "note": "학사일정표 표기(수)",
-   "owner": "학교문화부",
+   "owner": "홍OO 부장",
    "source": "plan"
   },
   {
@@ -935,7 +935,7 @@ window.JURYEE_DATA = {
    "place": "강당·각 반",
    "kind": "행사",
    "note": "학사일정표 표기(화)",
-   "owner": "교무기획부",
+   "owner": "윤OO 부장",
    "source": "plan"
   },
   {
