@@ -867,7 +867,9 @@
     if (mode !== "timeline") {
       const el = $("#view-" + mode);
       setTimeout(() => {
-        const y = el.getBoundingClientRect().top + window.scrollY - 118;
+        const head = $("header.top");
+        const off = (head ? head.offsetHeight : 118) + 10;
+        const y = el.getBoundingClientRect().top + window.scrollY - off;
         window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
       }, 40);
     }
