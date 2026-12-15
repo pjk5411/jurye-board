@@ -385,6 +385,8 @@
     const chip = $("#chipLeader");
     if (chip) chip.hidden = !state.leader;
     if (!state.leader && state.mode === "meeting") setMode("timeline");
+    // 공지판(notices.js)에도 부장 모드 변경을 알립니다
+    try { document.dispatchEvent(new CustomEvent("jurye:leader", { detail: { leader: state.leader } })); } catch (e) {}
   }
 
   /* ── 브리핑 ───────────────────────────────────────── */
@@ -1353,6 +1355,7 @@
     refreshImportedInfo();
     $("#storageInfo").textContent = `추가한 일정 ${state.custom.length}건 · 가져온 일정 ${state.imported.length}건 · 숨긴 일정 ${state.hidden.size}건 · 회의 메모 ${Object.keys(state.memos).length}건`;
     $("#modalSettings").hidden = false;
+    try { document.dispatchEvent(new CustomEvent("jurye:settings")); } catch (e) {}
   }
 
   function saveSettings() {
@@ -1364,6 +1367,7 @@
     save(KEYS.settings, state.settings);
     closeModals();
     applyLeaderMode();
+    try { document.dispatchEvent(new CustomEvent("jurye:settings")); } catch (e) {}
     renderAll();
     toast("설정을 저장했습니다.");
   }

@@ -17,7 +17,7 @@
     <div class="brand">
       <span class="brand-logo">🏫</span>
       <div class="brand-text">
-        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">테스트판</span> <span class="chip chip-leader" id="chipLeader" hidden>부장 모드</span></h1>
+        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">v3 테스트판</span> <span class="chip chip-leader" id="chipLeader" hidden>부장 모드</span></h1>
         <p class="brand-sub" id="brandSub">부산광역시북부교육지원청 · 2026.3.1.~2027.2.28.</p>
       </div>
     </div>
@@ -48,7 +48,26 @@
     <a class="ql" href="http://jurye.ms.kr" target="_blank" rel="noopener" title="주례중학교 홈페이지"><span class="ql-ic">🏫</span><span class="ql-t">주례중학교 홈페이지</span></a>
   </nav>
 
-  <!-- ① 오늘의 아침 브리핑 -->
+  <!-- ① 실시간 교무 공지판 (v3) : 교직원 누구나 열람 · 부장만 작성 -->
+  <section id="noticeBand" class="notice-band" aria-label="실시간 교무 공지">
+    <div class="nb-head">
+      <div class="nb-head-main">
+        <h2 class="nb-h">📢 실시간 교무 공지 <span class="nb-count" id="nbTodayCnt">오늘 0건</span> <span class="nb-sync" id="nbSync" title="공유 상태">이 기기에만 저장</span></h2>
+        <p class="nb-sub">결재라인·보결·단축수업·외부강사·행사 — 첨부파일 열지 않고 본문까지 바로, 쿨메신저 한 줄 복사</p>
+      </div>
+      <div class="nb-tools">
+        <button class="btn btn-soft" id="nbCopyAll" title="화면에 보이는 공지를 쿨메신저 1줄 형식으로 모두 복사">📋 공지 전체 1줄 복사</button>
+        <button class="btn btn-ghost" id="nbArchiveBtn">🗂 지난 공지 검색</button>
+        <button class="btn btn-primary" id="nbAddBtn" hidden>＋ 공지 올리기</button>
+      </div>
+    </div>
+    <div class="nb-list" id="nbList"></div>
+    <div class="nb-foot">
+      <button class="nb-more" id="nbMore">지난 공지 전체보기 · 검색 <span id="nbAllCnt"></span> →</button>
+    </div>
+  </section>
+
+  <!-- ② 오늘의 아침 브리핑 -->
   <section id="briefing" class="briefing" aria-label="오늘의 아침 브리핑"></section>
 
   <!-- ② 타임라인 뷰 -->
@@ -157,6 +176,7 @@
     <h2>설정 · 데이터</h2>
     <div class="tabs-mini" id="settingsTabs">
       <button class="tab-mini is-active" data-stab="basic">기본</button>
+      <button class="tab-mini" data-stab="notice">실시간 공지 연동</button>
       <button class="tab-mini" data-stab="import">구글 시트 가져오기</button>
       <button class="tab-mini" data-stab="backup">백업 · 복원</button>
     </div>
@@ -177,6 +197,30 @@
         <button class="btn btn-ghost" id="btnResetCustom">추가·수정한 일정만 지우기</button>
         <button class="btn btn-danger-ghost" id="btnResetAll">이 브라우저 저장값 전체 초기화</button>
       </div>
+    </div>
+
+    <div class="stab" data-stab="notice">
+      <p class="hint">공지를 <b>전 교직원 PC·모바일에 실시간 공유</b>하려면 구글 시트 하나를 서버처럼 씁니다. 외부 유료 서버가 필요 없고, 구글 계정만 있으면 5분이면 끝납니다. 지금 상태: <b id="sheetStatus">미연동 — 이 브라우저(localStorage)에만 저장 중</b></p>
+      <ol class="nb-steps">
+        <li><b>구글 시트 만들기</b> — <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> 로 새 스프레드시트를 열고 이름을 <b>주례중 교무공지</b>로 저장합니다.</li>
+        <li><b>Apps Script 붙여넣기</b> — 시트에서 <b>확장 프로그램 → Apps Script</b>를 열고, 아래 <b>코드 복사</b>를 눌러 코드 창에 그대로 붙여넣은 뒤 저장(Ctrl+S)합니다.</li>
+        <li><b>웹 앱 배포 → URL 복사</b> — <b>배포 → 새 배포 → 유형 '웹 앱'</b>, 실행: <b>나</b>, 액세스: <b>모든 사용자</b>로 배포하고 나오는 <b>웹 앱 URL</b>(…/exec)을 아래에 붙여넣습니다.</li>
+      </ol>
+      <div class="row-btns">
+        <button class="btn btn-soft" id="btnCopyGas">📋 Apps Script 코드 복사</button>
+        <button class="btn btn-ghost" id="btnShowGas" aria-expanded="false">코드 보기</button>
+        <span class="hint" id="gasCopyMsg"></span>
+      </div>
+      <pre class="gas-code" id="gasCode" hidden></pre>
+      <label>웹 앱 URL <input type="text" id="sheetUrl" placeholder="https://script.google.com/macros/s/AKfy…/exec" autocomplete="off" spellcheck="false"></label>
+      <div class="row-btns">
+        <button class="btn btn-primary" id="btnSheetSave">연결 저장</button>
+        <button class="btn btn-soft" id="btnSheetTest">연결 테스트</button>
+        <button class="btn btn-ghost" id="btnSheetSync">지금 새로고침</button>
+        <button class="btn btn-danger-ghost" id="btnSheetClear">연결 해제</button>
+      </div>
+      <p class="hint" id="sheetTestMsg"></p>
+      <p class="hint">공유 링크에 <b>?sheet=웹앱URL</b>을 붙이면 그 브라우저도 자동으로 같은 공지판을 봅니다. 예) <span class="mono">…/jurye-board/?sheet=https%3A%2F%2Fscript.google.com%2F…%2Fexec</span><br>시트를 고친 뒤에는 <b>배포 → 배포 관리 → 수정 → 새 버전</b>으로 다시 배포해야 코드 변경이 반영됩니다.</p>
     </div>
 
     <div class="stab" data-stab="import">
@@ -220,10 +264,65 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<!-- 공지 작성·수정 (부장 모드 전용) -->
+<div class="modal" id="modalNotice" hidden>
+  <div class="modal-back" data-nclose></div>
+  <form class="modal-card" id="noticeForm">
+    <h2 id="noticeModalTitle">공지 올리기</h2>
+    <div class="grid2">
+      <label>공지 날짜 <input type="date" id="nfDate" required></label>
+      <label>작성(부서·이름) <input type="text" id="nfAuthor" maxlength="30" placeholder="예) 교무기획부"></label>
+    </div>
+    <fieldset class="dept-field nb-catfield">
+      <legend>카테고리 <span class="hint">(하나 선택 · 없는 태그는 오른쪽에 직접 입력)</span></legend>
+      <div id="nfCats" class="dept-check"></div>
+      <input type="text" id="nfCatNew" maxlength="14" placeholder="새 카테고리 직접 입력 (예: 급식, 안전)">
+    </fieldset>
+    <label>제목 <input type="text" id="nfTitle" required maxlength="70" placeholder="예) 3교시 보결 배정 — 2학년 3반 과학"></label>
+    <label>핵심 내용 <textarea id="nfBody" rows="4" maxlength="600" required placeholder="첨부파일을 열지 않아도 바로 읽히게 핵심만 적어 주세요.&#10;예) 12.15(화) 3교시 2학년 3반 과학은 1학년 2반 담임 선생님이 들어갑니다."></textarea></label>
+    <label class="switch-row"><input type="checkbox" id="nfUrgent"> <b>긴급</b> — 공지판 맨 위에 고정하고 빨간 배지로 표시</label>
+    <p class="hint" id="nfMsg"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-danger-ghost" id="nfDelete" hidden>삭제</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-nclose>취소</button>
+      <button type="submit" class="btn btn-primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- 지난 공지 검색 (아카이브) -->
+<div class="modal" id="modalArchive" hidden>
+  <div class="modal-back" data-nclose></div>
+  <div class="modal-card wide nb-archive">
+    <h2>🗂 지난 공지 전체보기 · 검색</h2>
+    <div class="nb-search-row">
+      <div class="search nb-search">
+        <span class="search-ic">🔍</span>
+        <input id="nbSearch" type="search" placeholder="제목·본문·카테고리·작성자로 검색" aria-label="지난 공지 검색">
+      </div>
+      <select id="nbPeriod" aria-label="기간 선택"></select>
+    </div>
+    <div class="nb-period-custom" id="nbPeriodCustom" hidden>
+      <input type="date" id="nbFrom" aria-label="시작일"> <span class="hint">~</span> <input type="date" id="nbTo" aria-label="끝날짜">
+    </div>
+    <div class="nb-chips" id="nbCatChips"></div>
+    <p class="hint" id="nbResultCnt"></p>
+    <div class="nb-arch-list" id="nbArchiveList"></div>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-nclose>닫기</button>
+    </div>
+  </div>
+</div>
+
 <!-- 인쇄용 -->
 <div id="printArea" class="print-area" aria-hidden="true"></div>
 
 <script src="data/jurye2026.js"></script>
+<script src="data/notices.js"></script>
+<script src="data/appsscript.js"></script>
 <script src="app.js"></script>
+<script src="notices.js"></script>
 </body>
 </html>
