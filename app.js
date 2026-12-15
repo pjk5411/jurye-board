@@ -538,7 +538,7 @@
     const meta = [e.time, e.place, (e.dept || []).join("·")].filter(Boolean).join(" · ");
     const tag = e.kind === "휴업" || e.kind === "방학" ? "🏖️" : e.kind === "평가" ? "📝" : e.kind === "회의" ? "👥" : "📅";
     const isMineRow = mine && isMine(e);
-    const dl = deadlineBadge(e, dateStr);
+    const dl = deadlineBadge(e, state.refDate);
     return `<li class="b-item ${isMineRow ? "mine" : ""} ${dl ? "is-deadline" : ""}" data-ev="${esc(e.id)}" data-date="${dateStr}">
       <span class="d">${dd.getMonth() + 1}.${dd.getDate()}</span>
       <span class="t">${tag} ${esc(e.title)}${dl}${isMineRow ? '<span class="mine-badge">내 일</span>' : ""}

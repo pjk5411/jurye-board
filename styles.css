@@ -101,17 +101,17 @@ a{color:var(--brand);text-decoration:none}
   display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 12px;
 }
 .ql{
-  display:flex;align-items:center;gap:9px;min-width:0;padding:10px 12px;border-radius:14px;
+  display:flex;align-items:center;gap:9px;min-width:0;padding:11px 13px;border-radius:14px;
   background:rgba(255,255,255,.94);border:1px solid rgba(226,230,242,.95);box-shadow:var(--shadow-sm);
-  color:var(--ink);font-weight:700;font-size:13.5px;line-height:1.3;letter-spacing:-.3px;transition:.14s;
+  color:var(--ink);font-weight:700;font-size:14px;line-height:1.4;letter-spacing:-.3px;transition:.14s;
 }
 .ql:hover{border-color:#C7CDFB;box-shadow:0 8px 20px rgba(45,55,110,.1);transform:translateY(-1px);color:var(--brand)}
-.ql-ic{font-size:19px;line-height:1;flex:0 0 auto}
-.ql-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ql-ic{font-size:20px;line-height:1;flex:0 0 auto}
+.ql-t{min-width:0;overflow:hidden}
 @media (max-width:860px){ .quicklinks{grid-template-columns:1fr 1fr} }
 @media (max-width:420px){
   .quicklinks{gap:6px;margin-bottom:10px}
-  .ql{padding:8px 9px;font-size:12.3px;gap:6px;border-radius:12px}
+  .ql{padding:9px 10px;font-size:12.8px;gap:7px;border-radius:12px}
   .ql-ic{font-size:16px}
 }
 
@@ -148,7 +148,7 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .b-col h3{margin:0 0 7px;font-size:12.5px;font-weight:800;color:var(--ink-2);display:flex;align-items:center;gap:6px}
 .b-col h3 .cnt{font-weight:700;color:var(--ink-3);font-size:11px}
 .b-sep{height:1px;background:var(--line);margin:10px 0 9px}
-.b-empty{font-size:12.5px;color:var(--ink-3);padding:4px 0}
+.b-empty{font-size:13px;color:var(--ink-2);padding:4px 0;line-height:1.6}
 .b-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
 .b-list.scroll{max-height:168px;overflow:auto;padding-right:2px}
 .b-notes.scroll{max-height:150px;overflow:auto;padding-right:2px}
@@ -214,6 +214,8 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 
 /* ── 글자 크게 토글 · 부장 모드 ─────────────────────── */
 .btn-bigtext.is-on{background:linear-gradient(135deg,#6D7BFF,#8B5CF6);color:#fff;border-color:transparent;box-shadow:0 6px 16px rgba(109,123,255,.28)}
+.big-ic{font-weight:900;letter-spacing:-1px;font-size:15px;line-height:1}
+.big-ic sup{font-size:10px;font-weight:800;margin-left:1px}
 .switch-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink-2);background:#F7F8FD;border:1px solid var(--line);border-radius:12px;padding:9px 11px;cursor:pointer}
 .switch-row input{accent-color:var(--brand);width:17px;height:17px}
 
@@ -306,17 +308,17 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .memo-in{width:180px;border:1px solid var(--line);border-radius:8px;padding:5px 7px;font-size:11.5px;background:#fff}
 .memo-in:focus{outline:none;border-color:#C7CDFB;box-shadow:0 0 0 3px rgba(91,103,240,.08)}
 .mtg-plan{margin:10px 6px 0;padding:8px 12px;background:#FAFBFE;border-radius:12px}
-.mtg-plan summary{cursor:pointer;font-size:11.5px;color:var(--ink-3);font-weight:800;list-style:none}
+.mtg-plan summary{cursor:pointer;font-size:12.5px;color:var(--ink-2);font-weight:800;list-style:none}
 .mtg-plan summary::-webkit-details-marker{display:none}
 .mtg-plan summary::before{content:"▸ ";}
 .mtg-plan[open] summary::before{content:"▾ ";}
 .mtg-plan summary:hover{color:var(--brand)}
 .mtg-plan.later{background:#FFFBF2}
 .mtg-plan h4{margin:0 0 6px;font-size:11.5px;color:var(--ink-3);font-weight:800}
-.mtg-plan ul{margin:0;padding-left:16px;font-size:13.5px;color:var(--ink-2);line-height:1.65}
+.mtg-plan ul{margin:0;padding-left:16px;font-size:14px;color:var(--ink);font-weight:500;line-height:1.7}
 .mtg-plan li{margin:3px 0}
-.mtg-plan li span{color:var(--ink-3);font-size:12px}
-.mtg-empty{padding:10px 6px;font-size:12.5px;color:var(--ink-3)}
+.mtg-plan li span{color:var(--ink-2);font-size:12.5px;font-weight:600}
+.mtg-empty{padding:10px 6px;font-size:13.5px;color:var(--ink-2)}
 
 /* ── 시트 표 뷰 ─────────────────────────────────────── */
 .sheet-wrap{overflow:auto;max-height:74vh;background:#fff;border-radius:var(--r);box-shadow:var(--shadow-sm);border:1px solid #EDF0F8}
