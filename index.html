@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#6D7BFF">
+<title>주례중학교 2026 스마트 학사·부장회의 대시보드</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%AB%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="bg-mesh" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <span class="brand-logo">🏫</span>
+      <div class="brand-text">
+        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">테스트판</span></h1>
+        <p class="brand-sub" id="brandSub">부산광역시북부교육지원청 · 2026.3.1.~2027.2.28.</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="search">
+        <span class="search-ic">🔍</span>
+        <input id="searchInput" type="search" placeholder="행사·부서·담당자 검색" aria-label="검색">
+      </div>
+      <button class="btn btn-ghost" id="btnPrint" title="인쇄 / PDF 저장">🖨️ <span class="hide-sm">인쇄</span></button>
+      <button class="btn btn-primary" id="btnAdd">＋ 일정 추가</button>
+      <button class="btn btn-icon" id="btnSettings" title="설정·데이터" aria-label="설정">⚙️</button>
+    </div>
+  </div>
+  <nav class="mode-tabs" role="tablist" aria-label="화면 전환">
+    <button class="mode-tab is-active" data-mode="timeline" role="tab">📅 타임라인 뷰</button>
+    <button class="mode-tab" data-mode="meeting" role="tab">🗂️ 부장회의 뷰</button>
+    <button class="mode-tab" data-mode="sheet" role="tab">📊 구글 시트 표 뷰</button>
+  </nav>
+</header>
+
+<main id="main">
+  <!-- ① 오늘의 아침 브리핑 -->
+  <section id="briefing" class="briefing" aria-label="오늘의 아침 브리핑"></section>
+
+  <!-- ② 타임라인 뷰 -->
+  <section id="view-timeline" class="view">
+    <div class="toolbar">
+      <div class="toolbar-row">
+        <button class="btn btn-soft" id="btnToday">오늘로</button>
+        <label class="switch"><input type="checkbox" id="onlyEvents"> <span>행사 있는 날만</span></label>
+        <div class="month-tabs" id="monthTabs" role="tablist"></div>
+      </div>
+      <div class="toolbar-row filters">
+        <div class="dept-chips" id="deptChips"></div>
+        <div class="my-picker">
+          <span class="my-label">내 자리</span>
+          <select id="myDeptSel" aria-label="내 부서 선택"></select>
+          <select id="myNameSel" aria-label="내 이름 선택"></select>
+        </div>
+      </div>
+    </div>
+    <div id="timeline" class="timeline"></div>
+  </section>
+
+  <!-- ③-1 부장회의 뷰 -->
+  <section id="view-meeting" class="view" hidden>
+    <div class="toolbar">
+      <div class="toolbar-row">
+        <button class="btn btn-soft" id="weekPrev">◀</button>
+        <strong id="weekLabel" class="week-label"></strong>
+        <button class="btn btn-soft" id="weekNext">▶</button>
+        <button class="btn btn-soft" id="weekNow">이번 주</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" id="btnPrintSummary">🖨️ 인쇄용 1장 요약</button>
+      </div>
+    </div>
+    <div id="meeting" class="meeting"></div>
+  </section>
+
+  <!-- ③-2 구글 시트 표 뷰 -->
+  <section id="view-sheet" class="view" hidden>
+    <div class="toolbar">
+      <div class="toolbar-row">
+        <div class="month-tabs" id="monthTabsSheet" role="tablist"></div>
+        <span class="spacer"></span>
+        <button class="btn btn-soft" id="btnExportCsv">⬇ CSV 내보내기</button>
+      </div>
+    </div>
+    <div id="sheet" class="sheet-wrap"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>자료: 2026학년도 주례교육계획(부산북부교육지원청 · 간행물관리번호 2026-003) 학사일정·업무분장·일과운영</span>
+  <span class="dot">·</span>
+  <span>계획서에 표기된 이름은 ○○로 가려져 있어 그대로 옮겼습니다. 설정에서 내 이름·내 부서를 정하면 '내 업무'가 모입니다.</span>
+</footer>
+
+<!-- 일정 추가/수정 모달 -->
+<div class="modal" id="modalEvent" hidden>
+  <div class="modal-back" data-close></div>
+  <form class="modal-card" id="eventForm">
+    <h2 id="eventModalTitle">일정 추가</h2>
+    <div class="grid2">
+      <label>날짜 <input type="date" id="fStart" required></label>
+      <label>마치는 날 <input type="date" id="fEnd"></label>
+    </div>
+    <label>제목 <input type="text" id="fTitle" required maxlength="80" placeholder="예) 2학기 학부모 상담 주간"></label>
+    <fieldset class="dept-field">
+      <legend>부서</legend>
+      <div id="fDepts" class="dept-check"></div>
+    </fieldset>
+    <div class="grid3">
+      <label>담당자 <input type="text" id="fOwner" maxlength="40" placeholder="예) 진OO"></label>
+      <label>시간 <input type="text" id="fTime" maxlength="20" placeholder="예) 15:30~16:30"></label>
+      <label>장소 <input type="text" id="fPlace" maxlength="30"></label>
+    </div>
+    <div class="grid2">
+      <label>대상 <input type="text" id="fTarget" maxlength="30" placeholder="예) 1~3학년"></label>
+      <label>구분
+        <select id="fKind">
+          <option value="행사">행사</option>
+          <option value="평가">평가</option>
+          <option value="수업">수업</option>
+          <option value="회의">회의</option>
+          <option value="휴업">휴업</option>
+          <option value="방학">방학</option>
+          <option value="업무">업무</option>
+        </select>
+      </label>
+    </div>
+    <label>메모 <input type="text" id="fNote" maxlength="120"></label>
+    <p class="form-msg" id="formMsg"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-danger-ghost" id="btnDelete" hidden>삭제</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-close>취소</button>
+      <button type="submit" class="btn btn-primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- 설정·데이터 모달 -->
+<div class="modal" id="modalSettings" hidden>
+  <div class="modal-back" data-close></div>
+  <div class="modal-card wide">
+    <h2>설정 · 데이터</h2>
+    <div class="tabs-mini" id="settingsTabs">
+      <button class="tab-mini is-active" data-stab="basic">기본</button>
+      <button class="tab-mini" data-stab="import">구글 시트 가져오기</button>
+      <button class="tab-mini" data-stab="backup">백업 · 복원</button>
+    </div>
+
+    <div class="stab is-active" data-stab="basic">
+      <div class="grid2">
+        <label>학교명 <input type="text" id="sSchool" maxlength="30"></label>
+        <label>학년도 <input type="number" id="sYear" min="2020" max="2100"></label>
+      </div>
+      <div class="grid2">
+        <label>내 부서 <select id="sMyDept"></select></label>
+        <label>내 이름 <input type="text" id="sMyName" maxlength="20" placeholder="예) 박재국 (목록에 없으면 직접 입력)"></label>
+      </div>
+      <p class="hint">내 부서·내 이름을 정해 두면 맨 위 브리핑에 <b>이번 주 내 업무</b>와 <b>D-7 마감</b>이 먼저 모입니다. 이름은 이 브라우저에만 저장됩니다.</p>
+      <div class="row-btns">
+        <button class="btn btn-ghost" id="btnResetCustom">추가·수정한 일정만 지우기</button>
+        <button class="btn btn-danger-ghost" id="btnResetAll">이 브라우저 저장값 전체 초기화</button>
+      </div>
+    </div>
+
+    <div class="stab" data-stab="import">
+      <p class="hint">기존 구글 스프레드시트의 <b>「○월 주요 업무 및 행사 계획표」</b>를 그대로 붙여넣거나 <b>.csv / .xlsx</b> 파일을 올리면, 부서 열과 날짜를 읽어 타임라인에 합칩니다.</p>
+      <label class="file-drop" id="fileDrop">
+        <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx" hidden>
+        <span>📄 CSV·XLSX 파일 선택 (또는 여기에 끌어다 놓기)</span>
+      </label>
+      <label>붙여넣기
+        <textarea id="pasteArea" rows="7" placeholder="구글 시트에서 A1:H40 정도를 복사해 붙여넣으세요.&#10;맨 위 제목 줄(예: 2026년 ( 12 ) 월 주요 업무 및 행사 계획표)이 있으면 그 달로 인식합니다."></textarea>
+      </label>
+      <div class="row-btns">
+        <button class="btn btn-soft" id="btnParsePaste">표 읽어 보기</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" id="btnApplyImport" disabled>가져오기</button>
+      </div>
+      <div id="importPreview" class="import-preview"></div>
+      <div class="row-btns" id="importedActions" hidden>
+        <span id="importedCount" class="hint"></span>
+        <span class="spacer"></span>
+        <button class="btn btn-danger-ghost" id="btnClearImported">가져온 일정 모두 지우기</button>
+      </div>
+    </div>
+
+    <div class="stab" data-stab="backup">
+      <p class="hint">추가·수정·가져온 일정과 회의 메모를 JSON 한 파일로 내려받거나 되살립니다.</p>
+      <div class="row-btns">
+        <button class="btn btn-soft" id="btnBackup">⬇ JSON 백업</button>
+        <label class="btn btn-soft file-btn">⬆ JSON 복원<input type="file" id="restoreInput" accept=".json" hidden></label>
+      </div>
+      <p class="hint" id="storageInfo"></p>
+    </div>
+
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-close>닫기</button>
+      <button type="button" class="btn btn-primary" id="btnSaveSettings">저장</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<!-- 인쇄용 -->
+<div id="printArea" class="print-area" aria-hidden="true"></div>
+
+<script src="data/jurye2026.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
