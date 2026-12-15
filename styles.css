@@ -216,8 +216,9 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .btn-bigtext.is-on{background:linear-gradient(135deg,#6D7BFF,#8B5CF6);color:#fff;border-color:transparent;box-shadow:0 6px 16px rgba(109,123,255,.28)}
 .big-ic{font-weight:900;letter-spacing:-1px;font-size:15px;line-height:1}
 .big-ic sup{font-size:10px;font-weight:800;margin-left:1px}
-.switch-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink-2);background:#F7F8FD;border:1px solid var(--line);border-radius:12px;padding:9px 11px;cursor:pointer}
-.switch-row input{accent-color:var(--brand);width:17px;height:17px}
+.modal-card label.switch-row{display:flex;flex-direction:row;align-items:center;gap:9px;font-size:13px;font-weight:600;color:var(--ink-2);background:#F7F8FD;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;line-height:1.45}
+.modal-card label.switch-row b{font-weight:800;color:var(--ink)}
+.switch-row input{accent-color:var(--brand);width:17px;height:17px;flex:0 0 auto}
 
 /* ── 툴바 ───────────────────────────────────────────── */
 .toolbar{background:rgba(255,255,255,.9);border:1px solid rgba(255,255,255,.9);border-radius:var(--r);box-shadow:var(--shadow-sm);padding:10px 12px;margin-bottom:14px}
