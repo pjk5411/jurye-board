@@ -1,9 +1,9 @@
 /* 주례중 스마트 학사·부장회의 대시보드 — 스타일 */
 :root{
-  --ink:#1B2140;
-  --ink-2:#4B5468;
-  --ink-3:#8790A6;
-  --line:#E6E9F2;
+  --ink:#141A33;
+  --ink-2:#3C455A;
+  --ink-3:#6C7588;
+  --line:#E1E5EF;
   --card:#FFFFFF;
   --brand:#5B67F0;
   --brand-2:#8B5CF6;
@@ -16,14 +16,15 @@
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0;padding:0}
 body{
   font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif;
   color:var(--ink);
   background:#F6F7FC;
   -webkit-font-smoothing:antialiased;
-  font-size:14px;
-  line-height:1.5;
+  font-size:15.5px;
+  line-height:1.55;
   word-break:keep-all;
 }
 .bg-mesh{
@@ -40,7 +41,6 @@ a{color:var(--brand);text-decoration:none}
 .spacer{flex:1}
 .hide-sm{display:inline}
 @media (max-width:720px){ .hide-sm{display:none} }
-}
 
 /* ── 헤더 ───────────────────────────────────────────── */
 .top{
@@ -65,6 +65,7 @@ a{color:var(--brand);text-decoration:none}
 .brand-sub{margin:2px 0 0;font-size:12px;color:var(--ink-3)}
 .chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;letter-spacing:-.2px}
 .chip-test{background:linear-gradient(135deg,#FFE3EC,#FFEEDB);color:#C2410C;box-shadow:inset 0 0 0 1px rgba(194,65,12,.12)}
+.chip-leader{background:linear-gradient(135deg,#E8ECFF,#F3EBFF);color:#4034C9;box-shadow:inset 0 0 0 1px rgba(64,52,201,.18)}
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .search{position:relative;display:flex;align-items:center}
 .search input{
@@ -94,6 +95,25 @@ a{color:var(--brand);text-decoration:none}
   border-bottom:2.5px solid transparent;cursor:pointer;white-space:nowrap;
 }
 .mode-tab.is-active{color:var(--brand);border-bottom-color:var(--brand)}
+
+/* 교무실 핵심 링크바 */
+.quicklinks{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 12px;
+}
+.ql{
+  display:flex;align-items:center;gap:9px;min-width:0;padding:10px 12px;border-radius:14px;
+  background:rgba(255,255,255,.94);border:1px solid rgba(226,230,242,.95);box-shadow:var(--shadow-sm);
+  color:var(--ink);font-weight:700;font-size:13.5px;line-height:1.3;letter-spacing:-.3px;transition:.14s;
+}
+.ql:hover{border-color:#C7CDFB;box-shadow:0 8px 20px rgba(45,55,110,.1);transform:translateY(-1px);color:var(--brand)}
+.ql-ic{font-size:19px;line-height:1;flex:0 0 auto}
+.ql-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:860px){ .quicklinks{grid-template-columns:1fr 1fr} }
+@media (max-width:420px){
+  .quicklinks{gap:6px;margin-bottom:10px}
+  .ql{padding:8px 9px;font-size:12.3px;gap:6px;border-radius:12px}
+  .ql-ic{font-size:16px}
+}
 
 /* ── 공통 레이아웃 ───────────────────────────────────── */
 main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
@@ -133,16 +153,19 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .b-list.scroll{max-height:168px;overflow:auto;padding-right:2px}
 .b-notes.scroll{max-height:150px;overflow:auto;padding-right:2px}
 .b-item{
-  display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-radius:10px;background:#F7F8FD;
-  font-size:12.5px;cursor:pointer;border:1px solid transparent;transition:.12s;
+  display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border-radius:10px;background:#F7F8FD;
+  font-size:13.5px;cursor:pointer;border:1px solid transparent;transition:.12s;
 }
 .b-item:hover{background:#EEF1FE;border-color:#DDE2FB}
-.b-item .d{font-family:var(--mono);font-size:11px;color:var(--brand);font-weight:700;padding-top:1px;min-width:36px}
+.b-item .d{font-family:var(--mono);font-size:12px;color:var(--brand);font-weight:700;padding-top:1px;min-width:40px}
 .b-item .t{min-width:0}
-.b-item .m{display:block;color:var(--ink-3);font-size:10.8px;margin-top:1px}
+.b-item .m{display:block;color:var(--ink-3);font-size:12px;margin-top:2px}
 .b-item.mine{background:linear-gradient(90deg,#FFF7E8,#FFFDF7);border-color:#FFE8BF}
+.b-item.is-deadline{background:#FFF4F5;border-color:#FFD9DE}
+.dl-badge{display:inline-block;margin-left:5px;background:#E11D48;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800;letter-spacing:-.2px;vertical-align:1px}
+.bdg-dl{background:#E11D48;color:#fff}
 .mine-badge{background:#FFB020;color:#603B00;border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800;margin-left:4px}
-.b-notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.3px}
+.b-notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .b-notes li{display:flex;gap:6px;align-items:flex-start}
 .b-notes li .num{color:var(--brand);font-weight:800;font-size:11px;min-width:13px}
 .b-notes li .x{margin-left:auto;border:0;background:transparent;color:var(--ink-3);cursor:pointer;font-size:12px;opacity:0;transition:.12s}
@@ -165,6 +188,34 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .wd .wd-bar i{width:5px;height:4px;border-radius:2px;display:block}
 .mine-panel{background:linear-gradient(135deg,#FFF8EC,#FFFDF9);border:1px solid #FFEAC8}
 .mine-panel h3{color:#9A5B00}
+
+/* ── 급식 · 날씨 카드 ───────────────────────────────── */
+.info-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 10px}
+@media (max-width:820px){ .info-cols{grid-template-columns:1fr} }
+.info-card{padding:12px 15px}
+.info-head{display:flex;align-items:baseline;gap:8px;justify-content:space-between;margin-bottom:7px;flex-wrap:wrap}
+.info-head h3{margin:0;font-size:14.5px;font-weight:800;color:var(--ink-2)}
+.info-sub{font-size:12px;font-weight:700;color:var(--ink-3)}
+.info-note{font-size:13.5px;color:var(--ink-2);padding:2px 0;line-height:1.6}
+.info-foot{margin-top:7px;font-size:12px;color:var(--ink-3)}
+.meal-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px 6px}
+.meal-list li{font-size:13.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:#FFF7E8;border:1px solid #FFE6C2;color:#7A4A00}
+.wx-now{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.wx-emoji{font-size:27px;line-height:1}
+.wx-temp{font-size:28px;font-weight:800;letter-spacing:-1.2px;line-height:1}
+.wx-desc{font-size:14.5px;font-weight:800;color:var(--ink-2)}
+.wx-feels{font-size:12.5px;color:var(--ink-3)}
+.wx-meta{margin-top:8px;font-size:13.5px;color:var(--ink-2);line-height:1.6}
+.pm{font-weight:800;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.pm-good{background:#E7F7EE;color:#0B7A4B}
+.pm-mid{background:#FFF7DF;color:#8A6100}
+.pm-bad{background:#FFEBEE;color:#C0362C}
+.pm-vbad{background:#FCE4F3;color:#9D1B6E}
+
+/* ── 글자 크게 토글 · 부장 모드 ─────────────────────── */
+.btn-bigtext.is-on{background:linear-gradient(135deg,#6D7BFF,#8B5CF6);color:#fff;border-color:transparent;box-shadow:0 6px 16px rgba(109,123,255,.28)}
+.switch-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink-2);background:#F7F8FD;border:1px solid var(--line);border-radius:12px;padding:9px 11px;cursor:pointer}
+.switch-row input{accent-color:var(--brand);width:17px;height:17px}
 
 /* ── 툴바 ───────────────────────────────────────────── */
 .toolbar{background:rgba(255,255,255,.9);border:1px solid rgba(255,255,255,.9);border-radius:var(--r);box-shadow:var(--shadow-sm);padding:10px 12px;margin-bottom:14px}
@@ -220,8 +271,8 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 }
 .ev:hover{border-color:#D9DEF6;box-shadow:0 6px 18px rgba(45,55,110,.09);transform:translateY(-1px)}
 .ev::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3.5px;border-radius:3px;background:var(--c,#5B67F0)}
-.ev-title{font-size:13.3px;font-weight:700;line-height:1.35;letter-spacing:-.2px}
-.ev-meta{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px;font-size:11.3px;color:var(--ink-3)}
+.ev-title{font-size:14px;font-weight:700;line-height:1.4;letter-spacing:-.2px}
+.ev-meta{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px;font-size:12px;color:var(--ink-3)}
 .ev-meta span{display:inline-flex;align-items:center;gap:3px;min-width:0}
 .ev-badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
 .bdg{border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:800;letter-spacing:-.2px}
@@ -246,8 +297,8 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .mtg-body{padding:6px 10px 12px}
 .mtg-item{display:grid;grid-template-columns:1fr auto;gap:10px;padding:9px 6px;border-bottom:1px dashed #F0F2F9}
 .mtg-item:last-child{border-bottom:0}
-.mtg-item .tt{font-size:13px;font-weight:700}
-.mtg-item .mm{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.mtg-item .tt{font-size:14.5px;font-weight:700}
+.mtg-item .mm{font-size:12.5px;color:var(--ink-3);margin-top:2px}
 .mtg-item .ctl{display:flex;align-items:center;gap:8px}
 .chk{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:var(--ink-2);background:#F7F8FD;border:1px solid var(--line);border-radius:999px;padding:3px 8px;cursor:pointer}
 .chk input{accent-color:var(--brand);width:13px;height:13px}
@@ -262,9 +313,9 @@ main{max-width:var(--wrap);margin:0 auto;padding:16px 20px 40px}
 .mtg-plan summary:hover{color:var(--brand)}
 .mtg-plan.later{background:#FFFBF2}
 .mtg-plan h4{margin:0 0 6px;font-size:11.5px;color:var(--ink-3);font-weight:800}
-.mtg-plan ul{margin:0;padding-left:16px;font-size:12px;color:var(--ink-2)}
-.mtg-plan li{margin:2px 0}
-.mtg-plan li span{color:var(--ink-3);font-size:11px}
+.mtg-plan ul{margin:0;padding-left:16px;font-size:13.5px;color:var(--ink-2);line-height:1.65}
+.mtg-plan li{margin:3px 0}
+.mtg-plan li span{color:var(--ink-3);font-size:12px}
 .mtg-empty{padding:10px 6px;font-size:12.5px;color:var(--ink-3)}
 
 /* ── 시트 표 뷰 ─────────────────────────────────────── */
@@ -340,16 +391,17 @@ table.sheet .chk-row td{background:#FBFCFE}
 @media print{
   body{background:#fff}
   .bg-mesh,.top,#main,.foot,.modal,.toast{display:none !important}
-  .print-area{display:block !important;font-size:11.5px;color:#000}
-  .print-area h1{font-size:16px;margin:0 0 2px}
-  .print-area .p-sub{font-size:11px;color:#444;margin:0 0 10px}
-  .print-area table{width:100%;border-collapse:collapse;margin-bottom:8px}
-  .print-area th,.print-area td{border:1px solid #999;padding:4px 5px;vertical-align:top;font-size:10.5px}
-  .print-area th{background:#EEEFF6;text-align:left}
+  body.big-text #app{zoom:1 !important}
+  .print-area{display:block !important;font-size:13px;color:#000;line-height:1.5}
+  .print-area h1{font-size:21px;margin:0 0 3px}
+  .print-area .p-sub{font-size:12.5px;color:#333;margin:0 0 12px}
+  .print-area table{width:100%;border-collapse:collapse;margin-bottom:10px}
+  .print-area th,.print-area td{border:1px solid #777;padding:6px 7px;vertical-align:top;font-size:12.5px}
+  .print-area th{background:#EEEFF6;text-align:left;font-size:13px}
   .print-area .p-dept{font-weight:700}
-  .print-area .p-sign{margin-top:10px;font-size:10px;color:#333}
-  .print-area .p-box{border:1px solid #999;padding:8px;margin-top:6px}
-  @page{margin:12mm}
+  .print-area .p-sign{margin-top:14px;font-size:12px;color:#222}
+  .print-area .p-box{border:1px solid #777;padding:10px;margin-top:8px}
+  @page{margin:10mm}
 }
 
 /* ── 모바일 보정 (마지막에 두어 위 규칙을 덮어씀) ───── */
@@ -386,6 +438,24 @@ table.sheet .chk-row td{background:#FBFCFE}
   .my-picker{width:100%;justify-content:space-between}
   .my-picker select{max-width:44%}
   .day-row{padding:9px;border-radius:14px}
-  .ev-title{font-size:12.8px}
+  .ev-title{font-size:13.2px}
   .modal-card{padding:16px 16px;border-radius:16px}
 }
+
+/* ── 글자 크게 모드 (약 120% + 진한 글씨) ───────────── */
+body.big-text #app{zoom:1.2}
+body.big-text{
+  --ink:#0A0F22;
+  --ink-2:#1F2637;
+  --ink-3:#3B4457;
+  --line:#D3D9E8;
+}
+body.big-text .b-item{font-size:13.5px}
+body.big-text .b-item .m{font-size:12px;color:#3B4457}
+body.big-text .b-notes{font-size:13px}
+body.big-text .mtg-plan ul{font-size:13.5px}
+body.big-text .mtg-plan li span{font-size:12px;color:#3B4457}
+body.big-text .b-empty,body.big-text .info-note{color:#1F2637}
+body.big-text .ev-meta,body.big-text .info-foot,body.big-text .brand-sub{color:#3B4457}
+body.big-text .modal-card{zoom:1.15}
+body.big-text .toast{font-size:14px;font-weight:700}

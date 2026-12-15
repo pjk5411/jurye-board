@@ -12,8 +12,14 @@
     memos: "jurye.memos.v1",
     checks: "jurye.checks.v1",
     notes: "jurye.notes.v1",
+    big: "jurye.bigtext.v1",
   };
   const ACADEMIC_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2];
+  // 나이스 오픈API: 부산광역시교육청(C10) 주례중학교
+  const NEIS = { office: "C10", code: "7201036", name: "주례중학교" };
+  // 사상구(주례중학교) 좌표
+  const WX = { lat: 35.1526, lon: 128.9912, place: "부산 사상구" };
+  const EXT = { meal: new Map(), mealBusy: new Set(), wx: null, wxAt: 0, wxBusy: false };
 
   /* ── 유틸 ─────────────────────────────────────────── */
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -50,7 +56,7 @@
   /* ── 상태 ─────────────────────────────────────────── */
   const state = {
     settings: Object.assign(
-      { school: DATA.school.name, year: DATA.school.year, myName: "", myDept: "" },
+      { school: DATA.school.name, year: DATA.school.year, myName: "", myDept: "", leaderMode: false },
       load(KEYS.settings, {})
     ),
     custom: load(KEYS.custom, []),
@@ -60,6 +66,8 @@
     checks: load(KEYS.checks, {}),
     notes: load(KEYS.notes, {}),
     mode: "timeline",
+    leader: false,
+    bigText: false,
     month: String(new Date().getMonth() + 1),
     refDate: todayISO(),
     query: "",
@@ -166,6 +174,218 @@
     return false;
   }
 
+  /* ── 외부 자료: 나이스 급식 · 사상구 날씨 · 글자 크게 · 부장 모드 ── */
+  function ymd(dateStr) { return dateStr.replace(/-/g, ""); }
+
+  async function getJSON(url, ms) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms || 9000);
+    try {
+      const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  function cleanDishes(html) {
+    return String(html || "")
+      .split(/<br\s*\/?>/i)
+      .map((s) => String(s)
+        .replace(/&nbsp;/g, " ")
+        .replace(/\([0-9.,\s]*\)/g, "")
+        .replace(/\([가-힣,·\s]{1,10}\)/g, "")
+        .replace(/[*@#^~]/g, "")
+        .replace(/\s+/g, " ")
+        .trim())
+      .filter(Boolean);
+  }
+
+  async function loadMeal(dateStr) {
+    if (EXT.meal.has(dateStr)) return EXT.meal.get(dateStr);
+    if (EXT.mealBusy.has(dateStr)) return null;
+    EXT.mealBusy.add(dateStr);
+    let val;
+    try {
+      const url = "https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&pIndex=1&pSize=5"
+        + "&ATPT_OFCDC_SC_CODE=" + NEIS.office + "&SD_SCHUL_CODE=" + NEIS.code + "&MLSV_YMD=" + ymd(dateStr);
+      const j = await getJSON(url);
+      const rows = (j && j.mealServiceDietInfo && j.mealServiceDietInfo[1] && j.mealServiceDietInfo[1].row) || [];
+      const row = rows.find((r) => r.MMEAL_SC_CODE === "2") || rows[0];
+      val = row
+        ? { ok: true, kind: row.MMEAL_SC_NM || "중식", dishes: cleanDishes(row.DDISH_NM), kcal: row.MLSV_FGR ? Math.round(Number(row.MLSV_FGR)) : null }
+        : { ok: false, reason: "empty" };
+    } catch (e) {
+      val = { ok: false, reason: "error" };
+    }
+    EXT.mealBusy.delete(dateStr);
+    EXT.meal.set(dateStr, val);
+    return val;
+  }
+
+  const WX_STATE = [
+    [0, "☀️", "맑음"], [1, "🌤️", "대체로 맑음"], [2, "⛅", "구름 조금"], [3, "☁️", "흐림"],
+    [45, "🌫️", "안개"], [48, "🌫️", "안개"], [71, "🌨️", "약한 눈"], [73, "🌨️", "눈"], [75, "❄️", "많은 눈"], [77, "🌨️", "싸락눈"],
+    [95, "⛈️", "천둥번개"], [96, "⛈️", "천둥번개"], [99, "⛈️", "천둥번개"],
+  ];
+  function wxInfo(code) {
+    const c = Number(code);
+    const hit = WX_STATE.find((x) => x[0] === c);
+    if (hit) return { emoji: hit[1], text: hit[2] };
+    if (c >= 51 && c <= 57) return { emoji: "🌦️", text: "이슬비" };
+    if (c >= 61 && c <= 67) return { emoji: "🌧️", text: "비" };
+    if (c >= 80 && c <= 82) return { emoji: "🌦️", text: "소나기" };
+    if (c >= 85 && c <= 86) return { emoji: "🌨️", text: "소나기 눈" };
+    return { emoji: "🌡️", text: "—" };
+  }
+  function pmGrade(v) {
+    if (v == null || isNaN(v)) return null;
+    if (v <= 30) return { label: "좋음", cls: "pm-good" };
+    if (v <= 80) return { label: "보통", cls: "pm-mid" };
+    if (v <= 150) return { label: "나쁨", cls: "pm-bad" };
+    return { label: "매우나쁨", cls: "pm-vbad" };
+  }
+
+  async function loadWeather() {
+    if (EXT.wx && Date.now() - EXT.wxAt < 10 * 60 * 1000) return EXT.wx;
+    if (EXT.wxBusy) return EXT.wx;
+    EXT.wxBusy = true;
+    const q = "?latitude=" + WX.lat + "&longitude=" + WX.lon + "&timezone=Asia%2FSeoul";
+    const pFc = getJSON("https://api.open-meteo.com/v1/forecast" + q
+      + "&current=temperature_2m,apparent_temperature,weather_code"
+      + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1")
+      .catch(() => null);
+    const pAq = getJSON("https://air-quality-api.open-meteo.com/v1/air-quality" + q + "&current=pm10,pm2_5")
+      .catch(() => null);
+    const [fc, aq] = await Promise.all([pFc, pAq]);
+    let out = null;
+    if (fc && fc.current && fc.current.temperature_2m != null) {
+      out = {
+        temp: Math.round(fc.current.temperature_2m),
+        feels: fc.current.apparent_temperature != null ? Math.round(fc.current.apparent_temperature) : null,
+        code: fc.current.weather_code,
+        tmax: fc.daily && fc.daily.temperature_2m_max ? Math.round(fc.daily.temperature_2m_max[0]) : null,
+        tmin: fc.daily && fc.daily.temperature_2m_min ? Math.round(fc.daily.temperature_2m_min[0]) : null,
+        pop: fc.daily && fc.daily.precipitation_probability_max ? fc.daily.precipitation_probability_max[0] : null,
+        pm10: aq && aq.current && aq.current.pm10 != null ? aq.current.pm10 : null,
+        pm25: aq && aq.current && aq.current.pm2_5 != null ? aq.current.pm2_5 : null,
+      };
+    } else {
+      out = { failed: true };
+    }
+    EXT.wxBusy = false;
+    EXT.wx = out;
+    EXT.wxAt = out.failed ? Date.now() - 8 * 60 * 1000 : Date.now();
+    return out;
+  }
+
+  function mealCardHTML() {
+    const ref = state.refDate;
+    const dd = parseISO(ref);
+    const val = EXT.meal.get(ref);
+    const head = `<div class="info-head"><h3>🍱 ${dd.getMonth() + 1}월 ${dd.getDate()}일 급식</h3><span class="info-sub">${WD[dd.getDay()]}요일 · 중식</span></div>`;
+    let body;
+    if (!val) {
+      body = `<div class="info-note">급식 식단을 불러오는 중…</div>`;
+    } else if (val.ok && val.dishes.length) {
+      body = `<ul class="meal-list">${val.dishes.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>
+        <div class="info-foot">${val.kcal ? val.kcal + " kcal · " : ""}나이스 교육행정정보시스템</div>`;
+    } else {
+      const weekend = [0, 6].includes(dd.getDay());
+      const msg = weekend ? "주말이라 등록된 급식 식단이 없습니다."
+        : val.reason === "error" ? "급식 정보를 불러오지 못했습니다. 잠시 뒤 다시 열어 보세요."
+        : "오늘 등록된 급식 식단이 없습니다.";
+      body = `<div class="info-note">${msg}</div>`;
+    }
+    return `<div class="b-card info-card" id="mealCard">${head}${body}</div>`;
+  }
+
+  function wxCardHTML() {
+    const w = EXT.wx;
+    const head = `<div class="info-head"><h3>🌤️ ${WX.place} 날씨</h3><span class="info-sub">지금</span></div>`;
+    let body;
+    if (!w) {
+      body = `<div class="info-note">날씨를 불러오는 중…</div>`;
+    } else if (w.failed) {
+      body = `<div class="info-note">날씨 정보를 불러오지 못했습니다. 잠시 뒤 다시 열어 보세요.</div>`;
+    } else {
+      const s = wxInfo(w.code);
+      const pm = pmGrade(w.pm10);
+      const bits = [];
+      if (w.tmin != null && w.tmax != null) bits.push(`최저 ${w.tmin}° / 최고 ${w.tmax}°`);
+      if (w.pop != null) bits.push(`강수 ${w.pop}%`);
+      if (pm) bits.push(`<span class="pm ${pm.cls}">미세먼지 ${pm.label}${w.pm10 != null ? " " + Math.round(w.pm10) : ""}</span>`);
+      body = `<div class="wx-now"><span class="wx-emoji">${s.emoji}</span><span class="wx-temp">${w.temp}°</span><span class="wx-desc">${s.text}</span>${w.feels != null ? `<span class="wx-feels">체감 ${w.feels}°</span>` : ""}</div>
+        <div class="wx-meta">${bits.join(" · ")}</div>
+        <div class="info-foot">Open-Meteo · ${WX.place} 기준</div>`;
+    }
+    return `<div class="b-card info-card" id="wxCard">${head}${body}</div>`;
+  }
+
+  function paintInfo() {
+    const m = $("#mealCard");
+    if (m) m.outerHTML = mealCardHTML();
+    const w = $("#wxCard");
+    if (w) w.outerHTML = wxCardHTML();
+  }
+
+  async function refreshInfo(force) {
+    const ref = state.refDate;
+    if (force) EXT.meal.delete(ref);
+    const needMeal = !EXT.meal.has(ref) && !EXT.mealBusy.has(ref);
+    const needWx = !EXT.wx || !!EXT.wx.failed;
+    if (!needMeal && !needWx) return;
+    const jobs = [];
+    if (needMeal) jobs.push(loadMeal(ref));
+    if (needWx) jobs.push(loadWeather());
+    try { await Promise.all(jobs); } catch (e) {}
+    if (ref === state.refDate) paintInfo();
+  }
+
+  /* 마감 강조: 시험·성적·생기부 등 마감 성격 일정이 D-3 이내 */
+  const DEADLINE_RE = /(시험|평가|성적|생기부|생활기록부|지필|수행|고사|학기말|마감|제출|사정회|기재)/;
+  function deadlineDays(e, refISO) {
+    if (!e) return null;
+    const text = (e.title || "") + " " + (e.note || "");
+    const hit = e.kind === "평가" || (e.kind !== "휴업" && e.kind !== "방학" && DEADLINE_RE.test(text));
+    if (!hit) return null;
+    const diff = Math.round((parseISO(e.start) - parseISO(refISO || todayISO())) / 86400000);
+    if (diff < 0 || diff > 3) return null;
+    return diff;
+  }
+  function deadlineBadge(e, refISO, cls) {
+    const d = deadlineDays(e, refISO);
+    if (d == null) return "";
+    return `<span class="${cls || "dl-badge"}">${d === 0 ? "오늘 마감" : "마감 D-" + d}</span>`;
+  }
+
+  /* 글자 크게 */
+  function applyBigText(on, persist) {
+    state.bigText = !!on;
+    document.body.classList.toggle("big-text", state.bigText);
+    const b = $("#btnBigText");
+    if (b) {
+      b.classList.toggle("is-on", state.bigText);
+      b.setAttribute("aria-pressed", state.bigText ? "true" : "false");
+      b.title = state.bigText ? "기본 글자 크기로 되돌리기" : "글자를 크고 진하게 (설정이 이 브라우저에 저장됩니다)";
+    }
+    if (persist) save(KEYS.big, state.bigText);
+  }
+
+  /* 부장 모드 (?mode=leader 또는 설정 스위치) */
+  function isLeader() {
+    let q = "";
+    try { q = new URLSearchParams(location.search).get("mode") || ""; } catch (e) {}
+    return q === "leader" || !!state.settings.leaderMode;
+  }
+  function applyLeaderMode() {
+    state.leader = isLeader();
+    $$("[data-leader-only]").forEach((el) => { el.hidden = !state.leader; });
+    document.body.classList.toggle("is-leader", state.leader);
+    const chip = $("#chipLeader");
+    if (chip) chip.hidden = !state.leader;
+    if (!state.leader && state.mode === "meeting") setMode("timeline");
+  }
+
   /* ── 브리핑 ───────────────────────────────────────── */
   function renderBriefing() {
     const ref = state.refDate;
@@ -243,10 +463,15 @@
           ${ddayLabel(ref) ? `<div class="b-dday">${ddayLabel(ref)}</div>` : ""}
           <div class="b-actions">
             <button class="btn btn-primary" id="btnCopyMsg">📋 메신저 공지 복사</button>
-            <button class="btn btn-ghost" id="btnGoMeeting">🗂️ 부장회의 뷰</button>
+            ${state.leader ? '<button class="btn btn-ghost" id="btnGoMeeting">🗂️ 부장회의 뷰</button>' : ""}
             <button class="btn btn-ghost" id="btnGoSheet">📊 시트 표</button>
           </div>
         </div>
+      </div>
+
+      <div class="info-cols">
+        ${mealCardHTML()}
+        ${wxCardHTML()}
       </div>
 
       <div class="brief-cols">
@@ -278,6 +503,8 @@
           </div>
         </div>
       </div>`;
+
+    refreshInfo();
   }
 
   function myLabel() {
@@ -311,9 +538,10 @@
     const meta = [e.time, e.place, (e.dept || []).join("·")].filter(Boolean).join(" · ");
     const tag = e.kind === "휴업" || e.kind === "방학" ? "🏖️" : e.kind === "평가" ? "📝" : e.kind === "회의" ? "👥" : "📅";
     const isMineRow = mine && isMine(e);
-    return `<li class="b-item ${isMineRow ? "mine" : ""}" data-ev="${esc(e.id)}" data-date="${dateStr}">
+    const dl = deadlineBadge(e, dateStr);
+    return `<li class="b-item ${isMineRow ? "mine" : ""} ${dl ? "is-deadline" : ""}" data-ev="${esc(e.id)}" data-date="${dateStr}">
       <span class="d">${dd.getMonth() + 1}.${dd.getDate()}</span>
-      <span class="t">${tag} ${esc(e.title)}${isMineRow ? '<span class="mine-badge">내 일</span>' : ""}
+      <span class="t">${tag} ${esc(e.title)}${dl}${isMineRow ? '<span class="mine-badge">내 일</span>' : ""}
         <span class="m">${esc(meta)}</span></span></li>`;
   }
 
@@ -434,6 +662,8 @@
     if (e.dept && e.dept.length) badges.push(`<span class="bdg bdg-dept" style="background:${meta.softColor};color:${meta.color}">${esc(e.dept.join(" · "))}</span>`);
     if (e.target) badges.push(`<span class="bdg bdg-target">${esc(e.target)}</span>`);
     if (e.kind) badges.push(`<span class="bdg bdg-kind">${esc(e.kind)}</span>`);
+    const dl = deadlineBadge(e, todayISO());
+    if (dl) badges.push(dl.replace('class="dl-badge"', 'class="bdg bdg-dl"'));
     const metas = [];
     if (e.owner) metas.push(`<span>👤 ${esc(e.owner)}</span>`);
     if (e.place) metas.push(`<span>📍 ${esc(e.place)}</span>`);
@@ -555,7 +785,7 @@
     const memo = state.memos[key] || "";
     return `<div class="mtg-item">
       <div>
-        <div class="tt">${esc(ev.title)}</div>
+        <div class="tt">${esc(ev.title)}${deadlineBadge(ev, todayISO())}</div>
         <div class="mm">${dd.getMonth() + 1}.${dd.getDate()}(${WD[dd.getDay()]}) ${[ev.time, ev.place, ev.target, ev.owner].filter(Boolean).map(esc).join(" · ")}
         ${ev.recurring ? " · 반복 일정" : ""}${ev.source === "import" ? " · 시트" : ""}</div>
       </div>
@@ -625,6 +855,7 @@
 
   /* ── 화면 전환 ─────────────────────────────────────── */
   function setMode(mode) {
+    if (mode === "meeting" && !state.leader) mode = "timeline";
     state.mode = mode;
     $$(".mode-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === mode));
     $("#view-timeline").hidden = mode !== "timeline";
@@ -746,7 +977,8 @@
   }
 
   /* ── 메신저 공지 ───────────────────────────────────── */
-  function copyMessage() {
+  async function copyMessage() {
+    try { await refreshInfo(false); } catch (e) {}
     const ref = state.refDate;
     const d = parseISO(ref);
     const today = eventsOn(ref).filter((e) => !e.recurring);
@@ -767,6 +999,23 @@
       lines.push(`· ${dd.getMonth() + 1}.${dd.getDate()}(${WD[dd.getDay()]}) ${e.title}${e.time ? " " + e.time : ""}`);
     });
     else lines.push("· 특이 일정 없음");
+    const meal = EXT.meal.get(ref);
+    if (meal && meal.ok && meal.dishes.length) {
+      lines.push("");
+      lines.push("▸ 오늘 급식");
+      lines.push("· " + meal.dishes.join(" / "));
+    }
+    const wx = EXT.wx;
+    if (wx && !wx.failed) {
+      const ws = wxInfo(wx.code);
+      const pm = pmGrade(wx.pm10);
+      lines.push("");
+      lines.push("▸ " + WX.place + " 날씨");
+      lines.push(`· ${ws.emoji} ${wx.temp}° ${ws.text}`
+        + (wx.tmin != null && wx.tmax != null ? ` (최저 ${wx.tmin}° / 최고 ${wx.tmax}°)` : "")
+        + (wx.pop != null ? ` · 강수 ${wx.pop}%` : "")
+        + (pm ? ` · 미세먼지 ${pm.label}` : ""));
+    }
     const notes = monthNotes(d.getMonth() + 1).map((n) => n.replace(/<[^>]+>/g, ""));
     const custom = state.notes[monthKey(d.getMonth() + 1)] || [];
     if (notes.length || custom.length) {
@@ -793,6 +1042,34 @@
 
   /* ── 인쇄용 1장 요약 ───────────────────────────────── */
   function buildPrint() {
+    if (state.leader) buildLeaderPrint();
+    else buildWeekPrint();
+  }
+
+  // 일반 교직원용: 이번 주 학사일정 한 장
+  function buildWeekPrint() {
+    const from = iso(mondayOf(parseISO(state.refDate)));
+    const to = iso(addDays(parseISO(from), 6));
+    const rows = [];
+    for (let d = parseISO(from); iso(d) <= to; d = addDays(d, 1)) {
+      const ds = iso(d);
+      const list = eventsOn(ds);
+      const text = list.map((e) => `${e.title}${e.time ? " " + e.time : ""}${e.place ? " / " + e.place : ""}${e.dept && e.dept.length ? " (" + e.dept.join("·") + ")" : ""}`);
+      rows.push(`<tr><td class="p-dept">${d.getMonth() + 1}.${d.getDate()}<br>${WD[d.getDay()]}</td><td>${text.length ? text.map(esc).join("<br>") : "-"}</td></tr>`);
+    }
+    const s = parseISO(from);
+    $("#printArea").innerHTML = `
+      <h1>${esc(state.settings.school)} 이번 주 학사일정</h1>
+      <p class="p-sub">${from} ~ ${to} · ${esc(DATA.school.source)} 기준 · 출력일 ${todayISO()}</p>
+      <table>
+        <thead><tr><th style="width:16%">날짜</th><th>일정 (시간 · 장소 · 부서)</th></tr></thead>
+        <tbody>${rows.join("")}</tbody>
+      </table>
+      <div class="p-box"><b>전달 사항</b><br><br></div>
+      <p class="p-sign">담당 ______________ &nbsp;&nbsp; 교감 ______________</p>`;
+  }
+
+  function buildLeaderPrint() {
     const from = $("#weekLabel").dataset.from || iso(mondayOf(parseISO(state.refDate)));
     const to = $("#weekLabel").dataset.to || iso(addDays(parseISO(from), 6));
     const s = parseISO(from);
@@ -1069,6 +1346,7 @@
     $("#sYear").value = state.settings.year;
     $("#sMyDept").innerHTML = `<option value="">선택 안 함</option>` + DATA.depts.map((d) => `<option value="${esc(d.name)}" ${state.settings.myDept === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("");
     $("#sMyName").value = state.settings.myName;
+    $("#sLeader").checked = !!state.settings.leaderMode;
     refreshImportedInfo();
     $("#storageInfo").textContent = `추가한 일정 ${state.custom.length}건 · 가져온 일정 ${state.imported.length}건 · 숨긴 일정 ${state.hidden.size}건 · 회의 메모 ${Object.keys(state.memos).length}건`;
     $("#modalSettings").hidden = false;
@@ -1079,8 +1357,10 @@
     state.settings.year = Number($("#sYear").value) || DATA.school.year;
     state.settings.myDept = $("#sMyDept").value;
     state.settings.myName = $("#sMyName").value.trim();
+    state.settings.leaderMode = !!$("#sLeader").checked;
     save(KEYS.settings, state.settings);
     closeModals();
+    applyLeaderMode();
     renderAll();
     toast("설정을 저장했습니다.");
   }
@@ -1302,6 +1582,10 @@
     $("#weekNow").addEventListener("click", () => { state.weekOffset = 0; renderMeeting(); });
     $("#btnPrintSummary").addEventListener("click", () => { buildPrint(); setTimeout(() => window.print(), 60); });
     $("#btnPrint").addEventListener("click", () => { buildPrint(); setTimeout(() => window.print(), 60); });
+    $("#btnBigText").addEventListener("click", () => {
+      applyBigText(!state.bigText, true);
+      toast(state.bigText ? "글자를 크게 했습니다." : "기본 글자 크기입니다.");
+    });
     $("#btnExportCsv").addEventListener("click", exportCsv);
     $("#btnBackup").addEventListener("click", backup);
     $("#btnParsePaste").addEventListener("click", () => {
@@ -1385,15 +1669,12 @@
   }
 
   async function init() {
+    applyBigText(load(KEYS.big, false));
+    applyLeaderMode();
     bindStatic();
     if (!state.sheetMonth) state.sheetMonth = parseISO(state.refDate).getMonth() + 1;
     renderAll();
     refreshImportedInfo();
-    // 첫 방문 안내
-    if (!localStorage.getItem("jurye.seen")) {
-      save("jurye.seen", 1);
-      setTimeout(() => toast("교육계획서 학사일정으로 만든 테스트판입니다. 설정에서 '내 부서·이름'을 정해 보세요."), 900);
-    }
   }
 
   let booted = false;

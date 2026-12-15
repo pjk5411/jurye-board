@@ -11,12 +11,13 @@
 <body>
 <div class="bg-mesh" aria-hidden="true"></div>
 
+<div id="app">
 <header class="top">
   <div class="top-inner">
     <div class="brand">
       <span class="brand-logo">🏫</span>
       <div class="brand-text">
-        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">테스트판</span></h1>
+        <h1><span id="brandSchool">주례중학교</span> <span id="brandYear">2026</span>학년도 <b>스마트 학사·부장회의 대시보드</b> <span class="chip chip-test">테스트판</span> <span class="chip chip-leader" id="chipLeader" hidden>부장 모드</span></h1>
         <p class="brand-sub" id="brandSub">부산광역시북부교육지원청 · 2026.3.1.~2027.2.28.</p>
       </div>
     </div>
@@ -25,6 +26,7 @@
         <span class="search-ic">🔍</span>
         <input id="searchInput" type="search" placeholder="행사·부서·담당자 검색" aria-label="검색">
       </div>
+      <button class="btn btn-ghost btn-bigtext" id="btnBigText" aria-pressed="false" title="글자를 크고 진하게 (설정이 이 브라우저에 저장됩니다)">🔠 <span class="hide-sm">글자 크게</span></button>
       <button class="btn btn-ghost" id="btnPrint" title="인쇄 / PDF 저장">🖨️ <span class="hide-sm">인쇄</span></button>
       <button class="btn btn-primary" id="btnAdd">＋ 일정 추가</button>
       <button class="btn btn-icon" id="btnSettings" title="설정·데이터" aria-label="설정">⚙️</button>
@@ -32,12 +34,20 @@
   </div>
   <nav class="mode-tabs" role="tablist" aria-label="화면 전환">
     <button class="mode-tab is-active" data-mode="timeline" role="tab">📅 타임라인 뷰</button>
-    <button class="mode-tab" data-mode="meeting" role="tab">🗂️ 부장회의 뷰</button>
+    <button class="mode-tab" data-mode="meeting" role="tab" data-leader-only hidden>🗂️ 부장회의 뷰</button>
     <button class="mode-tab" data-mode="sheet" role="tab">📊 구글 시트 표 뷰</button>
   </nav>
 </header>
 
 <main id="main">
+  <!-- 교무실 핵심 링크 (교내망·EVPN에서 열림) -->
+  <nav class="quicklinks" aria-label="교무실 핵심 링크">
+    <a class="ql" href="https://pen.eduptl.kr" target="_blank" rel="noopener" title="부산광역시교육청 업무포털 (4세대 나이스 업무포털, 교내망·EVPN)"><span class="ql-ic">🏛️</span><span class="ql-t">부산교육청<br>업무포털</span></a>
+    <a class="ql" href="https://pen.neis.go.kr" target="_blank" rel="noopener" title="부산 나이스 (교내망·EVPN)"><span class="ql-ic">📘</span><span class="ql-t">나이스<br>NEIS</span></a>
+    <a class="ql" href="https://klef.pen.go.kr" target="_blank" rel="noopener" title="K-에듀파인 (교내망·EVPN)"><span class="ql-ic">💳</span><span class="ql-t">K-에듀파인</span></a>
+    <a class="ql" href="http://jurye.ms.kr" target="_blank" rel="noopener" title="주례중학교 홈페이지"><span class="ql-ic">🏫</span><span class="ql-t">주례중학교<br>홈페이지</span></a>
+  </nav>
+
   <!-- ① 오늘의 아침 브리핑 -->
   <section id="briefing" class="briefing" aria-label="오늘의 아침 브리핑"></section>
 
@@ -90,10 +100,11 @@
 </main>
 
 <footer class="foot">
-  <span>자료: 2026학년도 주례교육계획(부산북부교육지원청 · 간행물관리번호 2026-003) 학사일정·업무분장·일과운영</span>
+  <span>자료: 2026학년도 주례교육계획(부산북부교육지원청 · 간행물관리번호 2026-003) 학사일정·업무분장·일과운영 · 급식 나이스 오픈API · 날씨 Open-Meteo</span>
   <span class="dot">·</span>
   <span>계획서에 표기된 이름은 ○○로 가려져 있어 그대로 옮겼습니다. 설정에서 내 이름·내 부서를 정하면 '내 업무'가 모입니다.</span>
 </footer>
+</div>
 
 <!-- 일정 추가/수정 모달 -->
 <div class="modal" id="modalEvent" hidden>
@@ -160,6 +171,8 @@
         <label>내 이름 <input type="text" id="sMyName" maxlength="20" placeholder="예) 박재국 (목록에 없으면 직접 입력)"></label>
       </div>
       <p class="hint">내 부서·내 이름을 정해 두면 맨 위 브리핑에 <b>이번 주 내 업무</b>와 <b>D-7 마감</b>이 먼저 모입니다. 이름은 이 브라우저에만 저장됩니다.</p>
+      <label class="switch-row"><input type="checkbox" id="sLeader"> <b>부장 모드</b> — 부장회의 뷰·회의자료 인쇄를 보여 줍니다</label>
+      <p class="hint">기본 화면은 <b>타임라인 뷰·시트 표 뷰</b>만 나오는 일반 교직원용입니다. 주소 끝에 <b>?mode=leader</b>를 붙여 열어도 부장 모드로 열립니다.</p>
       <div class="row-btns">
         <button class="btn btn-ghost" id="btnResetCustom">추가·수정한 일정만 지우기</button>
         <button class="btn btn-danger-ghost" id="btnResetAll">이 브라우저 저장값 전체 초기화</button>
