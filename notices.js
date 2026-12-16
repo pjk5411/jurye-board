@@ -65,6 +65,7 @@
 
   const state = {
     notices: [],
+    open: new Set(),
     sheetUrl: "",
     sync: "local", // local | busy | ok | err
     syncErr: "",
@@ -236,30 +237,80 @@
     }
   }
 
-  /* ── 공지판 렌더 ───────────────────────────────────── */
-  function cardHTML(n) {
-    const longBody = n.body.length > 88 || (n.body.match(/\n/g) || []).length >= 3;
-    const manage = canManage(n);
+  /* ── 공지판 렌더 (시안 A — 긴급은 펼친 카드, 나머지는 1줄 아코디언) ── */
+  const isOpenNotice = (id) => state.open.has(id);
+
+  function shortDate(ds) {
+    const d = parseISO(ds);
+    return `${d.getMonth() + 1}.${d.getDate()}`;
+  }
+  /* 공지에 붙은 서식의 기간(단축수업 등)이 있으면 12.16~18 처럼 보여 줍니다. */
+  function rangeLabelShort(n) {
+    const f = n.form && n.form.data;
+    if (f && f.from && f.to && f.from !== f.to) {
+      const a = parseISO(f.from), b = parseISO(f.to);
+      const left = shortDate(f.from);
+      return a.getMonth() === b.getMonth() ? `${left}~${b.getDate()}` : `${left}~${shortDate(f.to)}`;
+    }
+    return shortDate(n.date);
+  }
+
+  function rowActions(n) {
     const hasForm = !!(n.form && n.form.kind);
-    return `<article class="nb-card ${n.urgent ? "is-urgent" : ""}" data-nid="${esc(n.id)}">
-      <div class="nb-row">
-        <span class="nb-cat" style="${catStyle(n.category)}">${esc(n.category)}</span>
-        ${n.urgent ? '<span class="nb-urgent">긴급</span>' : ""}
-        ${deptBadge(n)}
-        <span class="nb-date">${esc(dateLabel(n.date))}</span>
-        ${n.author ? `<span class="nb-author">${esc(n.author)}</span>` : ""}
+    const manage = canManage(n);
+    const bits = [
+      `<button type="button" class="mini-btn is-print" data-poster title="교실 게시용 A4 1장으로 인쇄">🖨️ 1장 포스터 인쇄</button>`,
+    ];
+    if (hasForm) bits.push(`<button type="button" class="mini-btn is-print is-form" data-poster-form title="첨부 서식까지 채운 완성본 A4">🖨️ 완성본 A4 인쇄</button>`);
+    if (isLeader()) bits.push(`<button type="button" class="mini-btn is-copy" data-copy>쿨메신저 1줄 복사</button>`);
+    if (manage) bits.push(`<button type="button" class="mini-btn" data-edit>수정</button><button type="button" class="mini-btn is-del" data-del>삭제</button>`);
+    return `<div class="nrow-acts">${bits.join("")}</div>`;
+  }
+
+  function urgentHTML(n) {
+    const hasForm = !!(n.form && n.form.kind);
+    const time = hhmm(n.createdAt);
+    const manage = canManage(n);
+    const who = n.dept || n.author || "";
+    const bits = [`<button type="button" class="btn-print" data-poster><span class="ic">🖨️</span> 1장 포스터 인쇄</button>`];
+    if (hasForm) bits.push(`<button type="button" class="btn-print is-plain" data-poster-form><span class="ic">🖨️</span> 완성본 A4 인쇄</button>`);
+    if (isLeader()) bits.push(`<button type="button" class="btn-print is-ghost" data-copy>쿨메신저 1줄 복사</button>`);
+    if (manage) bits.push(`<button type="button" class="btn-print is-ghost" data-edit>수정</button><button type="button" class="btn-print is-ghost" data-del>삭제</button>`);
+    return `<article class="urgent" data-nid="${esc(n.id)}">
+      <div class="u-top">
+        <span class="tag tag--urgent">긴급</span>
+        <span class="tag tag--on-urgent">${esc(n.category)}</span>
+        <span class="when">${esc(who)}${time ? " · " + esc(time) : ""}</span>
       </div>
-      <h3 class="nb-t">${esc(n.title)}</h3>
-      <p class="nb-body">${esc(n.body)}</p>
-      ${hasForm ? `<div class="nb-formtag">🖨️ 첨부 서식 · ${esc(formLabel(n.form.kind))}</div>` : ""}
-      <div class="nb-card-acts">
-        <button type="button" class="nb-btn is-copy" data-copy title="쿨메신저에 그대로 붙여넣기">쿨메신저 1줄 복사</button>
-        <button type="button" class="nb-btn is-print" data-poster title="공지 1장을 교실 게시용 A4 포스터로 인쇄">🖨️ 1장 포스터 인쇄</button>
-        ${hasForm ? '<button type="button" class="nb-btn is-print is-form" data-poster-form title="첨부 서식까지 채운 완성본 A4">🖨️ 완성본 A4 인쇄</button>' : ""}
-        ${longBody ? '<button type="button" class="nb-btn is-more" data-more>더 보기</button>' : ""}
-        ${manage ? '<button type="button" class="nb-btn" data-edit>수정</button><button type="button" class="nb-btn is-del" data-del>삭제</button>' : ""}
-      </div>
+      <h3>${esc(n.title)}</h3>
+      <p>${esc(n.body)}</p>
+      ${hasForm ? `<div class="nrow-formtag" style="margin-top:10px">🖨️ 첨부 서식 · ${esc(formLabel(n.form.kind))}</div>` : ""}
+      <div class="u-foot">${bits.join("")}</div>
     </article>`;
+  }
+
+  function rowHTML(n) {
+    const open = isOpenNotice(n.id);
+    const hasForm = !!(n.form && n.form.kind);
+    return `<div class="nrow ${open ? "is-open" : ""}" data-nid="${esc(n.id)}">
+      <button class="nrow-btn" type="button" data-toggle aria-expanded="${open ? "true" : "false"}">
+        <span class="tag">${esc(n.category)}</span>
+        <span class="rt">${esc(n.title)}</span>
+        <span class="rd">${esc(rangeLabelShort(n))}</span>
+        <span class="chev">›</span>
+      </button>
+      ${open
+        ? `<div class="nrow-body">
+            <p>${esc(n.body)}</p>
+            ${hasForm ? `<div class="nrow-formtag">🖨️ 첨부 서식 · ${esc(formLabel(n.form.kind))}</div>` : ""}
+            ${rowActions(n)}
+          </div>`
+        : ""}
+    </div>`;
+  }
+
+  function cardHTML(n) {
+    return n.urgent ? urgentHTML(n) : rowHTML(n);
   }
 
   function deptBadge(n) {
@@ -277,7 +328,7 @@
     const today = todayISO();
     const todayCnt = state.notices.filter((n) => n.date === today).length;
     const cntEl = $("#nbTodayCnt");
-    if (cntEl) cntEl.textContent = `오늘 ${todayCnt}건`;
+    if (cntEl) cntEl.textContent = todayCnt ? `오늘 ${todayCnt}건` : list.length ? `최근 ${list.length}건` : "오늘 0건";
     const allCnt = $("#nbAllCnt");
     if (allCnt) allCnt.textContent = state.notices.length ? `(전체 ${state.notices.length}건)` : "";
     const add = $("#nbAddBtn");
@@ -860,6 +911,17 @@
       }
       if (t.closest("#nbAddBtn")) { openForm(null); return; }
       if (t.closest("#nbCopyAll")) { copyAll(); return; }
+
+      const tog = t.closest("[data-toggle]");
+      if (tog) {
+        const host = tog.closest("[data-nid]");
+        if (host) {
+          const id = host.dataset.nid;
+          if (state.open.has(id)) state.open.delete(id); else state.open.add(id);
+          renderBoard();
+        }
+        return;
+      }
       if (t.closest("#btnCopyGas")) {
         copyText(window.JURYEE_APPS_SCRIPT || "", "Apps Script 코드를 복사했습니다. 시트 > 확장 프로그램 > Apps Script에 붙여넣으세요.");
         return;

@@ -65,7 +65,7 @@
     memos: load(KEYS.memos, {}),
     checks: load(KEYS.checks, {}),
     notes: load(KEYS.notes, {}),
-    mode: "timeline",
+    mode: "today",
     leader: false,
     role: { kind: "staff", dept: "", label: "일반 교직원 (읽기)", raw: "" },
     bigText: false,
@@ -284,43 +284,62 @@
     const ref = state.refDate;
     const dd = parseISO(ref);
     const val = EXT.meal.get(ref);
-    const head = `<div class="info-head"><h3>🍱 ${dd.getMonth() + 1}월 ${dd.getDate()}일 급식</h3><span class="info-sub">${WD[dd.getDay()]}요일 · 중식</span></div>`;
+    const kind = (val && val.ok && val.kind) || "중식";
+    const head = `<div class="card-head"><h2>오늘 급식</h2><span class="meta">${esc(kind)} · 12:00</span></div>`;
     let body;
     if (!val) {
-      body = `<div class="info-note">급식 식단을 불러오는 중…</div>`;
+      body = `<div class="card-note">급식 식단을 불러오는 중…</div>`;
     } else if (val.ok && val.dishes.length) {
       body = `<ul class="meal-list">${val.dishes.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>
-        <div class="info-foot">${val.kcal ? val.kcal + " kcal · " : ""}나이스 교육행정정보시스템</div>`;
+        <div class="card-foot">${val.kcal ? val.kcal + " kcal · " : ""}나이스 교육행정정보시스템${dd.getMonth() + 1}.${dd.getDate()}.${WD[dd.getDay()]} 기준</div>`;
     } else {
       const weekend = [0, 6].includes(dd.getDay());
       const msg = weekend ? "주말이라 등록된 급식 식단이 없습니다."
         : val.reason === "error" ? "급식 정보를 불러오지 못했습니다. 잠시 뒤 다시 열어 보세요."
         : "오늘 등록된 급식 식단이 없습니다.";
-      body = `<div class="info-note">${msg}</div>`;
+      body = `<div class="card-note">${msg}</div>`;
     }
-    return `<div class="b-card info-card" id="mealCard">${head}${body}</div>`;
+    return `<section class="card meal" id="mealCard" aria-label="오늘 급식">${head}${body}</section>`;
+  }
+
+  function nowLabel() {
+    const d = new Date();
+    const h = d.getHours();
+    const ampm = h < 12 ? "오전" : "오후";
+    const hh = h % 12 === 0 ? 12 : h % 12;
+    return `${ampm} ${hh}:${pad(d.getMinutes())}`;
   }
 
   function wxCardHTML() {
     const w = EXT.wx;
-    const head = `<div class="info-head"><h3>🌤️ ${WX.place} 날씨</h3><span class="info-sub">지금</span></div>`;
+    const head = `<div class="card-head"><h2>사상구 날씨</h2><span class="meta">${nowLabel()}</span></div>`;
     let body;
     if (!w) {
-      body = `<div class="info-note">날씨를 불러오는 중…</div>`;
+      body = `<div class="card-note">날씨를 불러오는 중…</div>`;
     } else if (w.failed) {
-      body = `<div class="info-note">날씨 정보를 불러오지 못했습니다. 잠시 뒤 다시 열어 보세요.</div>`;
+      body = `<div class="card-note">날씨 정보를 불러오지 못했습니다. 잠시 뒤 다시 열어 보세요.</div>`;
     } else {
       const s = wxInfo(w.code);
       const pm = pmGrade(w.pm10);
       const bits = [];
       if (w.tmin != null && w.tmax != null) bits.push(`최저 ${w.tmin}° / 최고 ${w.tmax}°`);
+      if (w.feels != null) bits.push(`체감 ${w.feels}°`);
       if (w.pop != null) bits.push(`강수 ${w.pop}%`);
-      if (pm) bits.push(`<span class="pm ${pm.cls}">미세먼지 ${pm.label}${w.pm10 != null ? " " + Math.round(w.pm10) : ""}</span>`);
-      body = `<div class="wx-now"><span class="wx-emoji">${s.emoji}</span><span class="wx-temp">${w.temp}°</span><span class="wx-desc">${s.text}</span>${w.feels != null ? `<span class="wx-feels">체감 ${w.feels}°</span>` : ""}</div>
-        <div class="wx-meta">${bits.join(" · ")}</div>
-        <div class="info-foot">Open-Meteo · ${WX.place} 기준</div>`;
+      const level = !pm ? 0 : pm.label === "좋음" ? 1 : pm.label === "보통" ? 2 : pm.label === "나쁨" ? 3 : 4;
+      const barCls = level <= 1 ? "" : level === 2 ? "mid" : level === 3 ? "bad" : "vbad";
+      const bars = [1, 2, 3, 4].map((i) => `<i class="${i <= level ? "on " + barCls : ""}"></i>`).join("");
+      body = `<div class="wx-main">
+          <span class="wx-temp">${w.temp}°</span>
+          <div class="wx-txt"><b>${s.text}</b><span>${bits.join(" · ")}</span></div>
+          <span class="wx-ic">${s.emoji}</span>
+        </div>
+        <div class="wx-pm">
+          <span class="k">미세먼지</span>
+          <span class="v ${pm ? pm.cls : ""}">${pm ? pm.label + (w.pm10 != null ? " " + Math.round(w.pm10) : "") : "—"}</span>
+          <span class="pmbar" aria-hidden="true">${bars}</span>
+        </div>`;
     }
-    return `<div class="b-card info-card" id="wxCard">${head}${body}</div>`;
+    return `<section class="card wx" id="wxCard" aria-label="${WX.place} 날씨">${head}${body}</section>`;
   }
 
   function paintInfo() {
@@ -420,16 +439,14 @@
     document.body.dataset.role = state.role.kind;
     const chip = $("#chipLeader");
     if (chip) {
-      chip.hidden = false;
-      chip.textContent = state.role.label;
-      chip.className = "chip " + (state.role.kind === "staff" ? "chip-staff" : "chip-leader");
+      // 일반 교직원 화면에서는 권한 표시를 숨깁니다(주소에 ?dept= / ?mode=leader 일 때만)
+      chip.hidden = state.role.kind === "staff";
+      chip.textContent = state.role.kind === "leader" ? "교무부장" : state.role.dept + " 부서장";
       chip.title = state.role.kind === "leader"
         ? "주소 ?mode=leader — 전체 부서 작성/수정/삭제 + 부장회의 뷰"
-        : state.role.kind === "dept"
-          ? "주소 ?dept=" + state.role.dept + " — 본인 부서만 작성/수정 + 부장회의 뷰 열람"
-          : "주소에 파라미터가 없는 읽기 전용 화면입니다";
+        : "주소 ?dept=" + state.role.dept + " — 본인 부서만 작성/수정 + 부장회의 뷰 열람";
     }
-    if (!state.leader && state.mode === "meeting") setMode("timeline");
+    if (!state.leader && state.mode === "meeting") setMode("today");
     if (state.role.raw && state.role.kind === "staff") toast("부서명을 찾지 못해 읽기 전용으로 열었습니다: " + state.role.raw);
     // 공지판·v4 모듈에 권한을 알립니다
     try {
@@ -447,12 +464,70 @@
     normDept,
   };
 
-  /* ── 브리핑 ───────────────────────────────────────── */
-  function renderBriefing() {
+  /* ── 오늘 탭 (공지 + 오른쪽 위젯) ─────────────────── */
+  function renderToday() {
+    const d = parseISO(state.refDate);
+    const tt = $("#topToday");
+    if (tt) tt.textContent = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${WD[d.getDay()]}요일`;
+    const title = $("#brandName");
+    if (title) title.textContent = String(state.settings.school || DATA.school.name).replace(/\s*학교$/, "") + " 스마트 교무실";
+    const crest = $("#brandCrest");
+    if (crest) crest.textContent = String(state.settings.school || "주례중학교").slice(0, 1) || "주";
+    const mealHost = $("#mealHost");
+    if (mealHost) mealHost.innerHTML = mealCardHTML();
+    const wxHost = $("#wxHost");
+    if (wxHost) wxHost.innerHTML = wxCardHTML();
+    const weekHost = $("#weekHost");
+    if (weekHost) weekHost.innerHTML = weekCardHTML();
+    refreshInfo();
+  }
+
+  /* 이번 주(오늘부터) 핵심 일정 3건 */
+  function weekCardHTML() {
     const ref = state.refDate;
     const d = parseISO(ref);
-    const y = d.getFullYear(), m = d.getMonth() + 1;
-    const today = eventsOn(ref).filter((e) => !e.recurring);
+    const sunday = iso(addDays(d, (7 - d.getDay()) % 7));
+    const items = [];
+    const seen = new Set();
+    for (let i = 0; i < 10 && items.length < 3; i++) {
+      const ds = iso(addDays(d, i));
+      eventsOn(ds).forEach((e) => {
+        const key = e.id + "@" + ds;
+        if (seen.has(key)) return;
+        seen.add(key);
+        if (items.length < 3) items.push({ e, ds });
+      });
+    }
+    const withinWeek = items.length ? items[items.length - 1].ds <= sunday : true;
+    const head = `<div class="card-head"><h2>${withinWeek ? "이번 주 핵심 일정" : "앞으로의 핵심 일정"}</h2><button class="link" data-goto="timeline" type="button">학사일정 ›</button></div>`;
+    const rows = items
+      .map(({ e, ds }) => {
+        const dd = parseISO(ds);
+        const isToday = ds === ref;
+        const meta = [e.time, (e.dept || []).filter((x) => x !== "전교원").join("·")].filter(Boolean).join(" · ");
+        const attrs = e.recurring
+          ? `data-goto="timeline" data-date="${ds}"`
+          : `data-ev="${esc(e.id)}" data-date="${ds}"`;
+        return `<button class="ev-row" type="button" ${attrs}>
+          <span class="ev-day ${isToday ? "is-today" : ""}">${isToday ? "오늘" : `${pad(dd.getMonth() + 1)}.${pad(dd.getDate())}`}<small>${isToday ? `${pad(dd.getMonth() + 1)}.${pad(dd.getDate())}` : WD[dd.getDay()]}</small></span>
+          <span class="ev-body"><b>${esc(e.title)}</b><span>${esc(meta || e.kind || "일정")}</span></span>
+        </button>`;
+      })
+      .join("");
+    const dday = ddayLabel(ref);
+    return `<section class="card wk" aria-label="핵심 일정">${head}
+      ${rows || `<div class="wk-empty">오늘부터 열흘 안에 잡힌 일정이 없습니다.</div>`}
+      ${dday ? `<div class="wk-dday">${esc(dday)}</div>` : ""}
+    </section>`;
+  }
+
+  /* 학사일정 탭 — 내 업무 · 협의사항 */
+  function renderMyPanels() {
+    const host = $("#myWorkHost");
+    if (!host) return;
+    const ref = state.refDate;
+    const d = parseISO(ref);
+    const m = d.getMonth() + 1;
     const mon = mondayOf(d);
     const weekDays = Array.from({ length: 7 }, (_, i) => iso(addDays(mon, i)));
     const weekEvents = [];
@@ -460,37 +535,9 @@
     const mineWeek = weekEvents.filter((e) => isMine(e));
     const d7 = iso(addDays(d, 7));
     const mineD7 = allEvents().filter((e) => e.start >= ref && e.start <= d7 && isMine(e));
-
     const autoNotes = monthNotes(m);
     const customNotes = state.notes[monthKey(m)] || [];
     const hasMe = state.settings.myDept || state.settings.myName;
-
-    const weekStrip = weekDays
-      .map((ds) => {
-        const dd = parseISO(ds);
-        const evs = eventsOn(ds).filter((e) => !e.recurring);
-        const dots = uniq(evs.flatMap((e) => (e.dept && e.dept.length ? e.dept : ["기타"])))
-          .slice(0, 4)
-          .map((n) => `<i style="background:${deptMeta(n).color}"></i>`)
-          .join("");
-        return `<div class="wd ${ds === ref ? "is-today" : ""}" data-jump="${ds}" title="${esc(evs.map((e) => e.title).join(" / ") || "일정 없음")}">
-          <div class="wd-d">${WD[dd.getDay()]}</div><div class="wd-n">${dd.getDate()}</div>
-          <div class="wd-c">${evs.length ? evs.length + "건" : "·"}</div>
-          <div class="wd-bar">${dots}</div></div>`;
-      })
-      .join("");
-
-    const todayHtml = today.length
-      ? today.slice(0, 5).map((e) => briefItem(e, ref)).join("")
-      : `<div class="b-empty">오늘 등록된 학사일정은 없습니다.</div>`;
-
-    const weekHtml = weekEvents.length
-      ? weekEvents
-          .sort((a, b) => a._date.localeCompare(b._date))
-          .slice(0, 6)
-          .map((e) => briefItem(e, e._date))
-          .join("")
-      : `<div class="b-empty">이번 주는 조용합니다.</div>`;
 
     const notesHtml =
       autoNotes.length || customNotes.length
@@ -498,7 +545,7 @@
             ...autoNotes.map((t, i) => `<li><span class="num">${i + 1}</span><span>${t}</span></li>`),
             ...customNotes.map(
               (t, i) => `<li><span class="num">${autoNotes.length + i + 1}</span><span>${esc(t)}</span>
-              <button class="x" data-delnote="${i}" title="지우기">✕</button></li>`
+              <button class="x" type="button" data-delnote="${i}" title="지우기">✕</button></li>`
             ),
           ].join("")
         : `<li class="b-empty">이달 협의사항이 아직 없습니다.</li>`;
@@ -506,68 +553,36 @@
     const mineHtml = hasMe
       ? mineItems(mineWeek, mineD7) || `<div class="b-empty">이번 주·D-7에 내 이름으로 잡힌 일정은 없습니다.</div>`
       : `<div class="b-empty">부서·이름을 정하면 <b>이번 주 내 업무</b>와 <b>D-7 마감</b>만 여기에 먼저 모입니다.</div>
-         <div class="row-btns" style="margin-top:8px"><button class="btn btn-soft" id="btnOpenSettings">내 부서·이름 정하기</button></div>`;
+         <div class="row-btns" style="margin-top:8px"><button class="btn btn-soft btn-xs" id="btnOpenSettings" type="button">내 부서·이름 정하기</button></div>`;
 
-    $("#briefing").innerHTML = `
-      <div class="b-card b-hero">
-        <div class="hero-main">
-          <div class="b-kicker">오늘의 아침 브리핑</div>
-          <div class="b-date">${y}년 ${m}월 ${d.getDate()}일 <span class="b-wd">(${WD[d.getDay()]})</span></div>
-          <div class="week-strip">${weekStrip}</div>
-        </div>
-        <div class="hero-side">
-          <div class="ref-picker">
-            <span>기준일</span>
+    host.innerHTML = `
+      <section class="panel">
+        <div class="panel-head">
+          <h3>${hasMe ? esc(myLabel()) + " 업무" : "내 업무 모아보기"}</h3>
+          <span class="cnt">이번 주 · D-7</span>
+          <span class="spacer"></span>
+          <span class="ref-date">기준일
             <input type="date" id="refDateInput" value="${ref}" min="${state.settings.year}-03-01" max="${state.settings.year + 1}-02-28">
-            <button class="btn btn-soft" id="refToday">오늘로</button>
-          </div>
-          ${ddayLabel(ref) ? `<div class="b-dday">${ddayLabel(ref)}</div>` : ""}
-          <div class="b-actions">
-            <button class="btn btn-primary" id="btnCopyMsg">📋 메신저 공지 복사</button>
-            ${state.leader ? '<button class="btn btn-ghost" id="btnGoMeeting">🗂️ 부장회의 뷰</button>' : ""}
-            <button class="btn btn-ghost" id="btnGoSheet">📊 시트 표</button>
-          </div>
+            <button class="btn btn-ghost btn-xs" id="refToday" type="button">오늘로</button>
+          </span>
         </div>
-      </div>
-
-      <div class="info-cols">
-        ${mealCardHTML()}
-        ${wxCardHTML()}
-      </div>
-
-      <div class="brief-cols">
-        <div class="b-card">
-          <div class="b-col">
-            <h3>📌 오늘 일정 <span class="cnt">${today.length}건</span></h3>
-            <ul class="b-list">${todayHtml}</ul>
-            <div class="b-sep"></div>
-            <h3>🗓️ 이번 주 핵심 <span class="cnt">${weekEvents.length}건</span></h3>
-            <ul class="b-list scroll">${weekHtml}</ul>
-          </div>
+        <ul class="b-list scroll">${mineHtml}</ul>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h3>${m}월 협의사항</h3><span class="cnt">교육계획서 + 직접 추가</span></div>
+        <ul class="b-notes scroll">${notesHtml}</ul>
+        <div class="note-add">
+          <input id="noteInput" maxlength="90" placeholder="협의사항 한 줄 추가">
+          <button class="btn btn-soft btn-xs" id="noteAdd" type="button">추가</button>
         </div>
-
-        <div class="b-card ${hasMe ? "mine-panel" : ""}">
-          <div class="b-col">
-            <h3>🙋 ${hasMe ? esc(myLabel()) + " 이번 주 업무 · D-7" : "내 업무 모아보기"}</h3>
-            <ul class="b-list scroll">${mineHtml}</ul>
-          </div>
-        </div>
-
-        <div class="b-card">
-          <div class="b-col">
-            <h3>📝 ${m}월 협의사항</h3>
-            <ul class="b-notes scroll">${notesHtml}</ul>
-            <div class="note-add">
-              <input id="noteInput" maxlength="90" placeholder="협의사항 한 줄 추가">
-              <button class="btn btn-soft" id="noteAdd">추가</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
-
-    refreshInfo();
+      </section>`;
   }
 
+  /* 기존 호출부 호환 */
+  function renderBriefing() {
+    renderToday();
+    renderMyPanels();
+  }
   function myLabel() {
     const s = state.settings;
     if (s.myName && s.myDept) return `${s.myDept} ${s.myName}`;
@@ -915,33 +930,27 @@
   }
 
   /* ── 화면 전환 ─────────────────────────────────────── */
-  const VIEWS = ["timeline", "meeting", "sheet", "forms", "survey"];
+  const VIEWS = ["today", "timeline", "sheet", "meeting", "forms", "survey"];
+  // 상단 탭 하이라이트는 학사일정 탭이 타임라인·시트 표를 함께 담당합니다.
+  const TAB_OF = { today: "today", timeline: "timeline", sheet: "timeline", forms: "forms", survey: "survey", meeting: "meeting" };
   function setMode(mode) {
-    if (mode === "meeting" && !state.leader) mode = "timeline";
+    if (!VIEWS.includes(mode)) mode = "today";
+    if (mode === "meeting" && !state.leader) mode = "today";
     state.mode = mode;
-    $$(".mode-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === mode));
+    $$(".tab[data-mode]").forEach((b) => b.classList.toggle("is-on", b.dataset.mode === (TAB_OF[mode] || mode)));
+    $$(".seg[data-sub]").forEach((b) => b.classList.toggle("is-on", b.dataset.sub === mode));
     VIEWS.forEach((v) => { const el = $("#view-" + v); if (el) el.hidden = v !== mode; });
-    if (mode === "timeline") renderTimeline();
+    if (mode === "today") renderToday();
+    if (mode === "timeline") { renderTimeline(); renderMyPanels(); }
     if (mode === "meeting") renderMeeting();
     if (mode === "sheet") renderSheet();
     if (mode === "forms" || mode === "survey") {
       try { document.dispatchEvent(new CustomEvent("jurye:mode", { detail: { mode } })); } catch (e) {}
     }
-    if (mode !== "timeline") {
-      const el = $("#view-" + mode);
-      setTimeout(() => {
-        const head = $("header.top");
-        const off = (head ? head.offsetHeight : 118) + 10;
-        const y = el.getBoundingClientRect().top + window.scrollY - off;
-        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
-      }, 40);
-    }
+    if (mode !== "today") window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function renderAll() {
-    $("#brandSchool").textContent = state.settings.school;
-    $("#brandYear").textContent = state.settings.year;
-    $("#brandSub").textContent = `${DATA.school.office} · ${state.settings.year}.3.1.~${state.settings.year + 1}.2.28. · 교육계획서 학사일정 기준`;
     renderBriefing();
     if (state.mode === "timeline") renderTimeline();
     if (state.mode === "meeting") renderMeeting();
@@ -1557,8 +1566,24 @@
 
     if (t.closest("[data-close]")) { closeModals(); return; }
 
-    const modeBtn = t.closest(".mode-tab");
+    const modeBtn = t.closest(".tab[data-mode]");
     if (modeBtn) { setMode(modeBtn.dataset.mode); return; }
+
+    const segBtn = t.closest(".seg[data-sub]");
+    if (segBtn) { setMode(segBtn.dataset.sub); return; }
+
+    const gotoBtn = t.closest("[data-goto]");
+    if (gotoBtn) {
+      const ds = gotoBtn.dataset.date;
+      if (ds) {
+        state.refDate = ds;
+        const mm = parseISO(ds).getMonth() + 1;
+        if (state.month !== "all") state.month = String(mm);
+        renderAll();
+      }
+      setMode(gotoBtn.dataset.goto === "sheet" ? "sheet" : "timeline");
+      return;
+    }
 
     const mt = t.closest(".mt");
     if (mt) {

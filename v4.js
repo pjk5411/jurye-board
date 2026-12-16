@@ -323,26 +323,26 @@
     return `${f.getFullYear()}.${pad(f.getMonth() + 1)}.${pad(f.getDate())}(${WD[f.getDay()]}) ~ ${pad(t.getMonth() + 1)}.${pad(t.getDate())}(${WD[t.getDay()]})`;
   }
 
-  /* ① 단축수업 시정표 */
+  /* ① 단축수업 시정표 — 1단 세로 표 (교시 | 시각 | 비고) */
   function posterShortday(form, footDept) {
     const d = form.data;
     const tt = timetableFor(d.preset, d);
     const rows = tt.rows;
-    const half = Math.ceil(rows.length / 2);
-    const left = rows.slice(0, half);
-    const right = rows.slice(half);
-    const cells = [];
-    for (let i = 0; i < half; i++) {
-      const a = left[i];
-      const b = right[i];
-      cells.push(`<tr>
-        <td class="tt-n ${a && a.lunch ? "lunch" : ""}">${a ? esc(a.name) : ""}</td><td class="tt-t">${a ? esc(a.time) : ""}</td>
-        <td class="tt-n ${b && b.lunch ? "lunch" : ""}">${b ? esc(b.name) : ""}</td><td class="tt-t">${b ? esc(b.time) : ""}</td>
-      </tr>`);
-    }
     const lunch = rows.find((r) => r.lunch);
     const periods = rows.filter((r) => /교시$/.test(r.name));
+    const lastPeriod = periods[periods.length - 1];
     const chip = (k, v) => `<span><i>${esc(k)}</i><b>${esc(v)}</b></span>`;
+    const bodyRows = rows
+      .map((r) => {
+        const note = r.lunch ? "점심시간" : lastPeriod && r.name === lastPeriod.name ? "수업 종료" : "";
+        const cls = r.lunch ? "is-lunch" : lastPeriod && r.name === lastPeriod.name ? "is-last" : "";
+        return `<tr class="${cls}">
+          <td class="tt-n ${r.lunch ? "lunch" : ""}">${esc(r.name)}</td>
+          <td class="tt-t">${esc(r.time)}</td>
+          <td class="small note">${esc(note)}</td>
+        </tr>`;
+      })
+      .join("");
     const body = `
       <h1 class="pg-title">단축수업 시정표</h1>
       <div class="pg-sub">${esc(rangeLabel(d.from, d.to))}${d.reason ? " · " + esc(d.reason) : ""}</div>
@@ -352,9 +352,11 @@
         ${lunch ? chip("점심", lunch.time) : ""}
         ${tt.end ? chip("하교", tt.end) : ""}
       </div>` : ""}
-      ${rows.length ? `<table class="pg-table tt"><thead><tr><th>교시</th><th>시각</th><th>교시</th><th>시각</th></tr></thead><tbody>${cells.join("")}</tbody></table>` : ""}
-      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}
-      <div class="pg-line">담당 ______________ &nbsp;&nbsp; 교감 ______________ &nbsp;&nbsp; 교장 ______________</div>`;
+      ${rows.length ? `<table class="pg-table tt">
+        <thead><tr><th>교시</th><th>시각</th><th>비고</th></tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>` : ""}
+      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}`;
     return page(body, footDept);
   }
 
@@ -387,13 +389,14 @@
     const inner = `
       <h1 class="pg-title">${esc(d.name || "교내 행사")} 당일 운영표</h1>
       <div class="pg-sub">${esc(rangeLabel(d.date, d.date))}${d.place ? " · " + esc(d.place) : ""}${d.target ? " · " + esc(d.target) : ""}</div>
-      ${ttRows.length ? `<table class="pg-table tt op-tt"><tbody>
-        ${ttRows.map((r) => `<tr><td class="tt-n ${r.lunch ? "lunch" : ""}">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td></tr>`).join("")}
+      ${ttRows.length ? `<table class="pg-table tt op-tt">
+        <thead><tr><th>교시</th><th>시각</th></tr></thead>
+        <tbody>
+        ${ttRows.map((r) => `<tr class="${r.lunch ? "is-lunch" : ""}"><td class="tt-n ${r.lunch ? "lunch" : ""}">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td></tr>`).join("")}
       </tbody></table>` : ""}
       ${roleRows ? `<h2 class="pg-h2">역할 · 동선</h2>
       <table class="pg-table"><thead><tr><th class="w-role">역할</th><th class="w-who">담당</th><th>위치 · 동선</th></tr></thead><tbody>${roleRows}</tbody></table>` : ""}
-      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}
-      <div class="pg-line">담당 ______________ &nbsp;&nbsp; 교감 ______________ &nbsp;&nbsp; 교장 ______________</div>`;
+      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}`;
     return page(inner, footDept);
   }
 
