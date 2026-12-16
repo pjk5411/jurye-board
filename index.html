@@ -35,6 +35,7 @@
       <button class="tab" data-mode="forms" role="tab">서식함</button>
       <button class="tab" data-mode="survey" role="tab">설문·취합</button>
       <button class="tab" data-mode="meeting" role="tab" data-leader-only hidden>부장회의 뷰</button>
+      <button class="tab tab-helper" data-mode="helper" role="tab" data-owner-only hidden>🧭 교무 도우미</button>
     </nav>
     <nav class="portals" aria-label="교무실 바로가기">
       <a href="https://pen.eduptl.kr" target="_blank" rel="noopener" title="부산광역시교육청 업무포털 (4세대 나이스, 교내망·EVPN)">업무포털</a>
@@ -142,6 +143,11 @@
       <button class="btn btn-ghost btn-xs" id="btnPrintSummary" type="button">🖨️ 인쇄용 1장 요약</button>
     </div>
     <div id="meeting" class="meeting"></div>
+  </section>
+
+  <!-- ══════════════════ 교무 도우미 (교무부장 전용) ══════════════════ -->
+  <section id="view-helper" class="view" hidden>
+    <div id="helperView" class="helper-view"></div>
   </section>
 
   <!-- ══════════════════ 서식함 ══════════════════ -->
@@ -454,7 +460,7 @@
   <form class="modal-card" id="actingForm">
     <h2>🖊️ 오늘의 전결·대결 라인</h2>
     <p class="hint">헤더 아래 1줄 배너로 표시됩니다. 교장·교감 출장/연가가 있을 때만 켜 두세요. (편집은 교무부장 <span class="mono">?mode=leader</span>만)</p>
-    <label class="switch-row"><input type="checkbox" id="acOn"> <b>배너 표시</b></label>
+    <label class="switch-row"><input type="checkbox" id="acOn"> <b>배너 표시</b> <span class="hint">예약 기간이 아닌 날에도 항상 켜기</span></label>
     <div class="grid2">
       <label>기준 날짜 <input type="date" id="acDate"></label>
       <label>안내 문구 <input type="text" id="acNote" maxlength="90" placeholder="예) 급한 문서는 교무기획부 확인 후 올려 주세요."></label>
@@ -463,6 +469,12 @@
       <legend>라인 (부재자 → 대결자)</legend>
       <div class="acting-rows" id="acRows"></div>
       <button type="button" class="btn btn-soft" id="acAddRow">＋ 줄 추가</button>
+    </fieldset>
+    <fieldset class="dept-field">
+      <legend>기간 예약 — 날짜가 되면 자동으로 켜고 꺼짐</legend>
+      <p class="hint">시작일~종료일을 넣어 두면 그 기간에만 배너가 자동으로 켜지고, 기간이 지나면 저절로 꺼집니다. 여러 건 넣어도 됩니다.</p>
+      <div class="ac-scheds" id="acScheds"></div>
+      <button type="button" class="btn btn-soft" id="acAddSched">＋ 예약 추가</button>
     </fieldset>
     <div class="modal-actions">
       <span class="spacer"></span>
@@ -496,5 +508,6 @@
 <script src="app.js"></script>
 <script src="notices.js"></script>
 <script src="v4.js"></script>
+<script src="leader.js"></script>
 </body>
 </html>

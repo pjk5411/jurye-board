@@ -84,6 +84,8 @@
   };
   if (!state.slots.ext) state.slots.ext = {};
   if (!state.slots.links) state.slots.links = {};
+  if (!state.acting || typeof state.acting !== "object") state.acting = {};
+  if (!Array.isArray(state.acting.schedules)) state.acting.schedules = [];
 
   const persist = (key, value) => {
     save(K[key], value);
@@ -992,9 +994,39 @@
   }
 
   /* ── 대결·결재라인 배너 ────────────────────────────── */
-  function actingIsOn() {
+  /** 기간 예약: {id, start, end, role, state, delegate, note} */
+  function acSchedules() {
     const a = state.acting || {};
-    return !!a.on && (a.lines || []).some((l) => l.role);
+    if (!Array.isArray(a.schedules)) a.schedules = [];
+    return a.schedules;
+  }
+  function scheduleActiveToday() {
+    const t = todayISO();
+    return acSchedules().filter((s) => s && s.start && s.end && s.start <= t && t <= s.end && s.role);
+  }
+  /** 오늘 화면에 실제로 띄울 라인 — 수동 배너(on)와 오늘 예약을 합치고, 같은 부재자는 예약이 이깁니다. */
+  function effectiveActing() {
+    const a = state.acting || {};
+    const manualLines = (a.lines || []).filter((l) => l && l.role);
+    const manualOn = !!a.on && manualLines.length > 0;
+    const today = scheduleActiveToday();
+    const map = new Map();
+    if (manualOn) manualLines.forEach((l) => map.set(l.role, { role: l.role, state: l.state || "", delegate: l.delegate || "", src: "manual" }));
+    today.forEach((s) => map.set(s.role, { role: s.role, state: s.state || "", delegate: s.delegate || "", src: "schedule" }));
+    const notes = [];
+    if (manualOn && a.note) notes.push(a.note);
+    today.forEach((s) => { if (s.note && notes.indexOf(s.note) < 0) notes.push(s.note); });
+    return {
+      show: map.size > 0,
+      manualOn: manualOn,
+      scheduled: today.length > 0,
+      lines: Array.from(map.values()),
+      note: notes.join(" · "),
+      date: today.length ? todayISO() : a.date,
+    };
+  }
+  function actingIsOn() {
+    return effectiveActing().show;
   }
 
   /** 배너가 꺼져 있어도 편집 창에 들어갈 수 있도록 두 자리에 진입 버튼을 둔다:
@@ -1013,9 +1045,10 @@
     if (entry) entry.hidden = !isLeader();
     const stateEl = $("#actingEntryState");
     if (stateEl) {
-      const lines = ((state.acting || {}).lines || []).filter((l) => l.role);
-      stateEl.textContent = on
-        ? "지금 켜짐 · " + lines.map((l) => `${l.role}${l.delegate ? " → " + l.delegate + " 대결" : " " + (l.state || "부재")}`).join(" · ")
+      const eff = effectiveActing();
+      const lines = (eff.lines || []).filter((l) => l.role);
+      stateEl.textContent = eff.show
+        ? (eff.scheduled ? "예약 적용 중 · " : "지금 켜짐 · ") + lines.map((l) => `${l.role}${l.delegate ? " → " + l.delegate + " 대결" : " " + (l.state || "부재")}`).join(" · ")
         : "지금 꺼짐 — 전 교직원 화면에 배너가 보이지 않습니다.";
     }
   }
@@ -1024,18 +1057,19 @@
     renderActingControls();
     const box = $("#actingBanner");
     if (!box) return;
-    const a = state.acting || {};
-    const show = actingIsOn();
+    const eff = effectiveActing();
+    const show = eff.show;
     box.hidden = !show;
     document.body.classList.toggle("has-acting", show);
     if (!show) { box.innerHTML = ""; return; }
-    const d = a.date ? parseISO(a.date) : null;
-    const lines = (a.lines || []).filter((l) => l.role);
+    const d = eff.date ? parseISO(eff.date) : null;
+    const lines = eff.lines.filter((l) => l.role);
     box.innerHTML = `<div class="ab-inner">
       <span class="ab-tag">📌 오늘의 결재</span>
+      ${eff.scheduled ? `<span class="ab-sched">🗓 예약</span>` : ""}
       ${d && !isNaN(d) ? `<span class="ab-date">${d.getMonth() + 1}.${d.getDate()}(${WD[d.getDay()]})</span>` : ""}
       ${lines.map((l) => `<span class="ab-line"><b>${esc(l.role)}</b> ${esc(l.state || "부재")}${l.delegate ? ` <span class="ab-arrow">→</span> <b class="ab-del">${esc(l.delegate)}</b> 대결` : ""}</span>`).join('<span class="ab-sep">·</span>')}
-      ${a.note ? `<span class="ab-note">${esc(a.note)}</span>` : ""}
+      ${eff.note ? `<span class="ab-note">${esc(eff.note)}</span>` : ""}
       ${canWrite() ? `<button class="btn btn-ghost btn-xs" id="abEdit">✎ ${isLeader() ? "대결 라인 편집" : "보기"}</button>` : ""}
     </div>`;
   }
@@ -1048,7 +1082,51 @@
     $("#acNote").value = a.note || "";
     const rows = (a.lines && a.lines.length ? a.lines : [{ role: "교감", state: "", delegate: "" }]).map((l) => actingRow(l)).join("");
     $("#acRows").innerHTML = rows;
+    renderSchedRows();
     $("#modalActing").hidden = false;
+  }
+
+  /* ── 기간 예약 편집 ───────────────────────────────── */
+  function renderSchedRows() {
+    const box = $("#acScheds");
+    if (!box) return;
+    const list = acSchedules().slice().sort((x, y) => String(x.start || "").localeCompare(String(y.start || "")));
+    box.innerHTML = list.map(schedRow).join("");
+    markTodaySched();
+  }
+  function schedRow(s) {
+    const today = todayISO();
+    const live = s.start && s.end && s.start <= today && today <= s.end;
+    return `<div class="ac-sched" data-sid="${esc(s.id || "")}">
+      <label class="ac-cell ac-s-start"><span class="ac-lbl">시작일</span><input type="date" data-sc="start" value="${esc(s.start || "")}"></label>
+      <span class="ac-s-tilde">~</span>
+      <label class="ac-cell ac-s-end"><span class="ac-lbl">종료일</span><input type="date" data-sc="end" value="${esc(s.end || "")}"></label>
+      <button type="button" class="ac-s-x" data-sc-del aria-label="이 예약 지우기">✕</button>
+      <label class="ac-cell ac-s-role"><span class="ac-lbl">부재자</span><input type="text" data-sc="role" maxlength="12" value="${esc(s.role || "")}" placeholder="교감"></label>
+      <label class="ac-cell ac-s-state"><span class="ac-lbl">사유</span><input type="text" data-sc="state" maxlength="20" value="${esc(s.state || "")}" placeholder="관내 출장 / 연가"></label>
+      <label class="ac-cell ac-s-del"><span class="ac-lbl">대결자</span><input type="text" data-sc="delegate" maxlength="16" value="${esc(s.delegate || "")}" placeholder="교무기획부장"></label>
+      <label class="ac-cell ac-s-note"><span class="ac-lbl">안내 문구</span><input type="text" data-sc="note" maxlength="90" value="${esc(s.note || "")}" placeholder="급한 문서는 교무기획부장 확인 후"></label>
+      <span class="ac-s-now"${live ? "" : " hidden"}>오늘 적용 중</span>
+    </div>`;
+  }
+  function markTodaySched() {
+    const today = todayISO();
+    $$("#acScheds .ac-sched").forEach((row) => {
+      const st = $('[data-sc="start"]', row).value;
+      const en = $('[data-sc="end"]', row).value;
+      const tag = $(".ac-s-now", row);
+      if (tag) tag.hidden = !(st && en && st <= today && today <= en);
+    });
+  }
+  function addSchedRow() {
+    const box = $("#acScheds");
+    if (!box) return;
+    const wrap = document.createElement("div");
+    wrap.innerHTML = schedRow({ id: uid("sc"), start: todayISO(), end: todayISO() });
+    box.appendChild(wrap.firstElementChild);
+    markTodaySched();
+    const inputs = $$('input[type="date"]', box.lastElementChild);
+    if (inputs[1]) inputs[1].focus();
   }
   function actingRow(l) {
     return `<div class="ac-row">
@@ -1065,11 +1143,31 @@
       state: $('[data-ac="state"]', row).value.trim(),
       delegate: $('[data-ac="delegate"]', row).value.trim(),
     })).filter((l) => l.role);
-    state.acting = { on: $("#acOn").checked, date: $("#acDate").value || todayISO(), note: $("#acNote").value.trim(), lines: lines };
+    const schedules = $$("#acScheds .ac-sched").map((row) => ({
+      id: row.dataset.sid || uid("sc"),
+      start: $('[data-sc="start"]', row).value || "",
+      end: $('[data-sc="end"]', row).value || "",
+      role: $('[data-sc="role"]', row).value.trim(),
+      state: $('[data-sc="state"]', row).value.trim(),
+      delegate: $('[data-sc="delegate"]', row).value.trim(),
+      note: $('[data-sc="note"]', row).value.trim(),
+    })).filter((s) => s.start || s.role || s.note);
+    const bad = schedules.find((s) => !s.start || !s.end || !s.role);
+    if (bad) { toast("예약은 시작일·종료일·부재자를 모두 채워 주세요."); return; }
+    const rev = schedules.find((s) => s.start > s.end);
+    if (rev) { toast("예약의 종료일이 시작일보다 빠릅니다."); return; }
+    state.acting = {
+      on: $("#acOn").checked,
+      date: $("#acDate").value || todayISO(),
+      note: $("#acNote").value.trim(),
+      lines: lines,
+      schedules: schedules,
+    };
     pushActing();
     $("#modalActing").hidden = true;
     renderActing();
-    toast("대결 라인을 저장했습니다.");
+    const live = scheduleActiveToday().length > 0;
+    toast(live ? "저장했습니다 — 오늘 예약이 적용되어 배너가 켜졌습니다." : "대결 라인과 예약을 저장했습니다.");
   }
 
   /* ── 설정: 교원 명단 ───────────────────────────────── */
@@ -1122,7 +1220,12 @@
     if (Array.isArray(kv.surveys)) { state.surveys = mergeSurveys(state.surveys, kv.surveys); save(K.surveys, state.surveys); changed = true; }
     if (Array.isArray(kv.collect)) { state.collects = kv.collect; save(K.collect, state.collects); changed = true; }
     if (kv.roster && Array.isArray(kv.roster.list)) { state.roster = kv.roster.list; save(K.roster, state.roster); changed = true; }
-    if (kv.acting && typeof kv.acting === "object") { state.acting = kv.acting; save(K.acting, state.acting); changed = true; }
+    if (kv.acting && typeof kv.acting === "object") {
+      state.acting = kv.acting;
+      if (!Array.isArray(state.acting.schedules)) state.acting.schedules = [];
+      save(K.acting, state.acting);
+      changed = true;
+    }
     if (kv.slots && typeof kv.slots === "object") { state.slots = kv.slots; save(K.slots, state.slots); changed = true; }
     if (changed) renderAllV4();
   }
@@ -1228,6 +1331,8 @@
       /* 배너가 꺼져 있어도 열 수 있는 진입 버튼 (공지 헤더 · 설정 → 기본) */
       if (t.closest("#nbActingBtn") || t.closest("#btnActingSettings")) { openActingEditor(); return; }
       if (t.closest("[data-ac-del]")) { const row = t.closest(".ac-row"); if (row) row.remove(); return; }
+      if (t.closest("[data-sc-del]")) { const row = t.closest(".ac-sched"); if (row) row.remove(); return; }
+      if (t.closest("#acAddSched")) { addSchedRow(); return; }
       if (t.closest("#acAddRow")) {
         const box = $("#acRows");
         const div = document.createElement("div");
@@ -1301,6 +1406,7 @@
       const t = e.target;
       if (!(t instanceof Element)) return;
       if (t.closest("#nfFormFields")) renderFormPreview();
+      if (t.closest("#acScheds") && t.matches('[data-sc="start"],[data-sc="end"]')) markTodaySched();
     });
 
     $("#surveyForm") && $("#surveyForm").addEventListener("submit", submitSurvey);
@@ -1335,6 +1441,12 @@
     /* 서식함·설문 탭이 기본이 아니어도 내부는 그려 둡니다 (전환 즉시 표시) */
     if ($("#view-forms") && $("#view-forms").hidden) renderForms();
     if ($("#view-survey") && $("#view-survey").hidden) renderSurveyView();
+    /* 날짜가 바뀌면 기간 예약 배너를 다시 계산해 자동으로 켜고 끕니다 */
+    let lastDay = todayISO();
+    setInterval(() => {
+      const d = todayISO();
+      if (d !== lastDay) { lastDay = d; renderActing(); }
+    }, 60000);
   }
 
   window.JURYEE_V4_API = {

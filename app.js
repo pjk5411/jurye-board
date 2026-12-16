@@ -433,6 +433,8 @@
     state.role = roleInfo();
     state.leader = isLeader();
     $$("[data-leader-only]").forEach((el) => { el.hidden = !state.leader; });
+    /* 교무 도우미는 교무부장(?mode=leader)에만 — 부서장(?dept=)·일반 화면에는 아예 없다 */
+    $$("[data-owner-only]").forEach((el) => { el.hidden = state.role.kind !== "leader"; });
     document.body.classList.toggle("is-leader", state.leader);
     document.body.classList.toggle("is-dept", state.role.kind === "dept");
     document.body.classList.toggle("is-staff", state.role.kind === "staff");
@@ -447,6 +449,7 @@
         : "주소 ?dept=" + state.role.dept + " — 본인 부서만 작성/수정 + 부장회의 뷰 열람";
     }
     if (!state.leader && state.mode === "meeting") setMode("today");
+    if (state.role.kind !== "leader" && state.mode === "helper") setMode("today");
     if (state.role.raw && state.role.kind === "staff") toast("부서명을 찾지 못해 읽기 전용으로 열었습니다: " + state.role.raw);
     // 공지판·v4 모듈에 권한을 알립니다
     try {
@@ -930,12 +933,13 @@
   }
 
   /* ── 화면 전환 ─────────────────────────────────────── */
-  const VIEWS = ["today", "timeline", "sheet", "meeting", "forms", "survey"];
+  const VIEWS = ["today", "timeline", "sheet", "meeting", "helper", "forms", "survey"];
   // 상단 탭 하이라이트는 학사일정 탭이 타임라인·시트 표를 함께 담당합니다.
-  const TAB_OF = { today: "today", timeline: "timeline", sheet: "timeline", forms: "forms", survey: "survey", meeting: "meeting" };
+  const TAB_OF = { today: "today", timeline: "timeline", sheet: "timeline", forms: "forms", survey: "survey", meeting: "meeting", helper: "helper" };
   function setMode(mode) {
     if (!VIEWS.includes(mode)) mode = "today";
     if (mode === "meeting" && !state.leader) mode = "today";
+    if (mode === "helper" && state.role.kind !== "leader") mode = "today";
     state.mode = mode;
     $$(".tab[data-mode]").forEach((b) => b.classList.toggle("is-on", b.dataset.mode === (TAB_OF[mode] || mode)));
     $$(".seg[data-sub]").forEach((b) => b.classList.toggle("is-on", b.dataset.sub === mode));
@@ -944,7 +948,7 @@
     if (mode === "timeline") { renderTimeline(); renderMyPanels(); }
     if (mode === "meeting") renderMeeting();
     if (mode === "sheet") renderSheet();
-    if (mode === "forms" || mode === "survey") {
+    if (mode === "forms" || mode === "survey" || mode === "helper") {
       try { document.dispatchEvent(new CustomEvent("jurye:mode", { detail: { mode } })); } catch (e) {}
     }
     if (mode !== "today") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -955,7 +959,7 @@
     if (state.mode === "timeline") renderTimeline();
     if (state.mode === "meeting") renderMeeting();
     if (state.mode === "sheet") renderSheet();
-    if (state.mode === "forms" || state.mode === "survey") {
+    if (state.mode === "forms" || state.mode === "survey" || state.mode === "helper") {
       try { document.dispatchEvent(new CustomEvent("jurye:mode", { detail: { mode: state.mode } })); } catch (e) {}
     }
   }
