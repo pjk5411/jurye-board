@@ -276,10 +276,14 @@
 
   function emptyHTML() {
     const q = query.trim();
+    const catEmpty = !q && cat !== "all";
+    const name = catLabel(cat);
     return `<div class="lc-empty">
       <div class="lc-empty-ico">🔎</div>
-      <b>도감에 없는 상황입니다</b>
-      <p>질문을 복사해서 피클에게 그대로 붙여 넣으면 법령·지침 원문을 확인해 답과 근거를 드리고, 확인된 사례는 이 도감에 추가합니다.</p>
+      <b>${catEmpty ? `「${esc(name)}」 사례는 아직 없습니다` : "도감에 없는 상황입니다"}</b>
+      <p>${catEmpty
+        ? "이 분야 사례는 계속 쌓고 있습니다. 검색창에 상황을 한 줄 적어 질문을 보내 주시면 법령·지침을 확인해 바로 등록합니다."
+        : "질문을 복사해서 피클에게 그대로 붙여 넣으면 법령·지침 원문을 확인해 답과 근거를 드리고, 확인된 사례는 이 도감에 추가합니다."}</p>
       ${q ? `<div class="lc-empty-q">“${esc(q)}”</div>` : ""}
       <button type="button" class="btn btn-primary lc-ask" id="lcAsk">📋 질문 복사해서 피클에게 묻기</button>
       <p class="lc-empty-hint">${q ? "질문이 그대로 담깁니다." : "검색창에 상황을 한 줄 적으면 그 질문이 담깁니다."}</p>
