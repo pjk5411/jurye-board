@@ -244,7 +244,10 @@ sup{font-size:.62em;line-height:0;vertical-align:super}
   align-self:flex-start;font-size:10.5px;font-weight:650;color:#6D28D9;background:#F3EEFF;
   border-radius:5px;padding:2px 7px;
 }
-.nb-empty{font-size:13.5px;color:var(--ink-2);padding:16px 20px;line-height:1.6}
+.nb-empty{font-size:13.5px;color:var(--ink-2);padding:18px 20px;line-height:1.7;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.nb-empty b{font-size:14.5px;color:var(--ink);font-weight:700}
+.nb-empty span{display:block;color:var(--sub)}
+.nb-empty .nb-empty-act{margin-top:8px}
 
 .n-foot{
   padding:13px 20px 15px;border-top:1px solid var(--line-2);

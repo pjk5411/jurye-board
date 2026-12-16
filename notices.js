@@ -187,7 +187,8 @@
     return diff >= 0 && diff <= days;
   }
 
-  /* 오늘 공지 + 최근 긴급 핀 → 최대 6건 */
+  /* 메인 공지판 = 오늘 공지 + 최근 10일 이내 긴급 핀 → 최대 4건.
+   * 어제 이전 공지는 메인에 남기지 않고 '지난 공지'에서만 본다. */
   function boardList() {
     const today = todayISO();
     const all = state.notices.slice().sort(byDateDesc);
@@ -196,7 +197,6 @@
     const push = (n) => { if (!seen.has(n.id)) { seen.add(n.id); out.push(n); } };
     all.filter((n) => n.urgent && recentDays(n.date, 10)).forEach(push);
     all.filter((n) => n.date === today).forEach(push);
-    if (out.length < 4) all.forEach(push);
     return out.slice(0, 4);
   }
 
@@ -331,7 +331,7 @@
     const today = todayISO();
     const todayCnt = state.notices.filter((n) => n.date === today).length;
     const cntEl = $("#nbTodayCnt");
-    if (cntEl) cntEl.textContent = todayCnt ? `오늘 ${todayCnt}건` : list.length ? `최근 ${list.length}건` : "오늘 0건";
+    if (cntEl) cntEl.textContent = todayCnt ? `오늘 ${todayCnt}건` : list.length ? `긴급 ${list.length}건` : "오늘 0건";
     const allCnt = $("#nbAllCnt");
     if (allCnt) allCnt.textContent = state.notices.length ? `(전체 ${state.notices.length}건)` : "";
     const add = $("#nbAddBtn");
@@ -340,7 +340,7 @@
     if (!box) return;
     box.innerHTML = list.length
       ? list.map(cardHTML).join("")
-      : `<div class="nb-empty">아직 올라온 공지가 없습니다.${isLeader() ? " <b>＋ 공지 올리기</b>로 첫 공지를 올려 보세요." : " 부장 선생님이 올리면 여기에 바로 보입니다."}</div>`;
+      : `<div class="nb-empty"><b>오늘 올라온 공지가 없습니다.</b><span>지난 공지는 상단 <b>지난 공지</b>에서 확인할 수 있습니다.</span>${isLeader() ? `<span class="nb-empty-act"><button type="button" class="btn btn-soft btn-sm" data-nb-new>＋ 공지 올리기</button></span>` : ""}</div>`;
   }
 
   /* ── 지난 공지 검색 ────────────────────────────────── */
@@ -914,6 +914,7 @@
         return;
       }
       if (t.closest("#nbAddBtn")) { openForm(null); return; }
+      if (t.closest("[data-nb-new]")) { openForm(null); return; }
       if (t.closest("#nbCopyAll")) { copyAll(); return; }
 
       const tog = t.closest("[data-toggle]");
