@@ -117,6 +117,332 @@
   ];
   function presetLabel(k) { const f = PRESETS.find((p) => p[0] === k); return f ? f[1] : "정상 시정"; }
 
+  /* ── 행 단위 타임테이블 (exam · event · shortday 공통 커스텀 편집) ─────────
+   * 행 하나 = { k: 구분, name: 이름, time: 시각, note: 비고 }
+   *   k: exam(시험 교시) · lesson(수업 교시) · ready(입실·OMR·안내) · break(휴식·점심) · prog(행사·프로그램) · etc(기타)
+   * 예전에 저장된 서식(data.tt 없음)은 preset으로 자동 계산해 그대로 이어 받습니다(호환). */
+  const TT_KIND = {
+    exam: { label: "시험 교시", cls: "k-exam" },
+    lesson: { label: "수업 교시", cls: "k-exam" },
+    ready: { label: "입실·OMR·안내", cls: "k-ready" },
+    break: { label: "휴식·점심", cls: "k-break" },
+    prog: { label: "행사·프로그램", cls: "k-prog" },
+    etc: { label: "기타", cls: "k-etc" },
+  };
+  const TT_KINDS = {
+    exam: ["exam", "ready", "break"],
+    event: ["prog", "ready", "break", "etc"],
+    shortday: ["lesson", "ready", "break", "etc"],
+  };
+  const TT_ADDS = {
+    exam: [["ready", "＋ 입실·OMR"], ["exam", "＋ 시험 교시"], ["break", "＋ 휴식"]],
+    event: [["prog", "＋ 프로그램"], ["ready", "＋ 입장·안내"], ["break", "＋ 휴식·점심"], ["etc", "＋ 기타"]],
+    shortday: [["lesson", "＋ 수업 교시"], ["ready", "＋ 조례·안내"], ["break", "＋ 점심"]],
+  };
+  const TT_TEMPLATE = {
+    exam: [
+      { k: "ready", name: "입실", time: "08:45까지", note: "08:45까지 착석" },
+      { k: "ready", name: "OMR 배부·사전안내", time: "08:50~09:00", note: "" },
+      { k: "exam", name: "1교시", time: "09:00~09:45", note: "" },
+      { k: "break", name: "휴식", time: "09:45~10:00", note: "" },
+      { k: "exam", name: "2교시", time: "10:00~10:45", note: "" },
+      { k: "break", name: "휴식", time: "10:45~11:00", note: "" },
+      { k: "exam", name: "3교시", time: "11:00~11:45", note: "" },
+    ],
+    event: [
+      { k: "ready", name: "등교·입장", time: "08:50~09:10", note: "학년별 대기" },
+      { k: "prog", name: "개회식", time: "09:10~09:40", note: "강당" },
+      { k: "prog", name: "1부 체험마당", time: "09:40~11:20", note: "학년별 순환" },
+      { k: "break", name: "점심", time: "11:20~12:10", note: "" },
+      { k: "prog", name: "2부 공연", time: "12:10~14:00", note: "강당" },
+      { k: "etc", name: "정리·하교", time: "14:00~14:30", note: "" },
+    ],
+  };
+  const isExamLike = (k) => k === "exam" || k === "lesson";
+  const cloneRows = (rows) => (rows || []).map((r) => ({ k: r.k || "etc", name: r.name || "", time: r.time || "", note: r.note || "" }));
+
+  /** "08:45까지" · "09:00~09:45" 에서 첫 시각 / 마지막 시각만 뽑는다 */
+  function hmAll(s) { return String(s || "").match(/\d{1,2}:\d{2}/g) || []; }
+  function hmPad(v) { const [h, m] = String(v).split(":"); return pad(Number(h)) + ":" + String(m || "00").padStart(2, "0"); }
+  function timeStart(s) { const a = hmAll(s); return a.length ? hmPad(a[0]) : ""; }
+  function timeEnd(s) { const a = hmAll(s); return a.length ? hmPad(a[a.length - 1]) : ""; }
+
+  /** preset(정상/5분/10분)으로 계산한 시정을 행 배열로 */
+  function ttRowsFromCalc(type, preset, calc) {
+    if (preset === "none") return [];
+    const opt = timetableOptions(preset === "custom" ? "custom" : preset, calc || {});
+    if (type === "exam" && !(calc && calc.count)) opt.count = 3;
+    const tt = buildTimetable(opt);
+    return tt.rows.map((r) => {
+      let k = "exam";
+      if (/조례|입실|등교/.test(r.name)) k = "ready";
+      else if (r.lunch) k = "break";
+      else if (type === "event") k = "prog";
+      else if (type === "shortday") k = "lesson";
+      return { k: k, name: r.name, time: r.time, note: r.lunch ? "점심시간" : "" };
+    });
+  }
+
+  /** 저장된 서식 → 행 배열 (data.tt 우선, 없으면 preset 계산 · 커스텀이면 기본 템플릿) */
+  function ttRowsFor(type, data) {
+    const d = data || {};
+    if (Array.isArray(d.tt) && d.tt.length) return cloneRows(d.tt);
+    const preset = d.preset || (type === "shortday" ? "r5" : "custom");
+    if (preset === "custom") {
+      if (type === "shortday") return cloneRows(ttRowsFromCalc("shortday", "r5", d));
+      if (TT_TEMPLATE[type]) return cloneRows(TT_TEMPLATE[type]);
+      return cloneRows(ttRowsFromCalc(type, "r5", d));
+    }
+    return cloneRows(ttRowsFromCalc(type, preset, d));
+  }
+
+  function ttRowHTML(type, r, i, editable) {
+    const kinds = TT_KINDS[type] || ["etc"];
+    const k = kinds.indexOf(r.k) < 0 ? kinds[0] : r.k;
+    const dis = editable ? "" : " disabled";
+    const cls = (TT_KIND[k] || {}).cls || "";
+    return `<div class="tt-row ${cls}" data-ttrow>
+      <span class="tt-idx">${i + 1}</span>
+      <label class="tt-c tt-c-k"><span class="tt-lbl">구분</span><select data-ttf="k"${dis}>${kinds.map((kk) => `<option value="${kk}"${k === kk ? " selected" : ""}>${esc(TT_KIND[kk].label)}</option>`).join("")}</select></label>
+      <label class="tt-c tt-c-n"><span class="tt-lbl">이름</span><input type="text" data-ttf="name" maxlength="16" value="${esc(r.name)}" placeholder="예) 1교시"${dis}></label>
+      <label class="tt-c tt-c-t"><span class="tt-lbl">시각</span><input type="text" data-ttf="time" maxlength="20" value="${esc(r.time)}" placeholder="09:00~09:45"${dis}></label>
+      <label class="tt-c tt-c-m"><span class="tt-lbl">비고</span><input type="text" data-ttf="note" maxlength="28" value="${esc(r.note || "")}" placeholder="선택"${dis}></label>
+      <div class="tt-ops"${editable ? "" : " hidden"}>
+        <button type="button" class="tt-op" data-tt-act="up" title="위로" aria-label="위로 올리기">↑</button>
+        <button type="button" class="tt-op" data-tt-act="down" title="아래로" aria-label="아래로 내리기">↓</button>
+        <button type="button" class="tt-op is-del" data-tt-act="del" title="삭제" aria-label="이 행 지우기">×</button>
+      </div>
+    </div>`;
+  }
+
+  function ttEditorHTML(type, rows, editable) {
+    const adds = TT_ADDS[type] || [];
+    return `<div class="tt-editor" data-tteditor data-tt-type="${type}" data-tt-mode="${editable ? "custom" : "auto"}">
+      <div class="tt-ehead">
+        <b>당일 일정표</b>
+        <span class="hint">${editable
+          ? "행을 고치고 <b>＋ 버튼</b>으로 5·10분 일정을 넣으세요 · ↑↓ 순서 · × 삭제"
+          : "자동 계산된 시정입니다 · <b>✎ 직접 편집</b>을 누르면 행을 고칠 수 있습니다"}</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost btn-xs" data-tt-act="edit"${editable ? " hidden" : ""}>✎ 직접 편집</button>
+        <button type="button" class="btn btn-soft btn-xs" data-tt-act="preview">👁 A4 미리보기</button>
+      </div>
+      <div class="tt-rows" data-ttrows>${rows.map((r, i) => ttRowHTML(type, r, i, editable)).join("")}</div>
+      <div class="tt-efoot">
+        <div class="tt-adds"${editable ? "" : " hidden"}>${adds.map(([k, l]) => `<button type="button" class="btn btn-soft btn-xs" data-tt-act="add" data-k="${k}">${l}</button>`).join("")}</div>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost btn-xs" data-tt-act="fill"${editable ? "" : " hidden"}>⏱ 시각 자동 채우기</button>
+        <button type="button" class="btn btn-ghost btn-xs" data-tt-act="reset"${editable ? "" : " hidden"}>↺ 기본 템플릿</button>
+      </div>
+      <div class="tt-fit" data-ff-fit>${fitInfo(rows, type).html}</div>
+    </div>`;
+  }
+
+  function fitInfo(rows, type) {
+    const n = rows.length;
+    const examN = rows.filter((r) => isExamLike(r.k)).length;
+    const lvl = n > 11 ? "long" : n > 8 ? "tight" : "ok";
+    const msg = lvl === "ok" ? "A4 1장을 알차게 채워 인쇄됩니다."
+      : lvl === "tight" ? "행이 많아 A4 1장에 맞추려고 글자를 조금 줄입니다(미리보기로 확인하세요)."
+        : "행이 12개를 넘어 A4 2장이 될 수 있습니다 — 행을 줄이거나 유의사항을 짧게 적어 주세요.";
+    return {
+      html: `행 <b>${n}</b>개${type === "exam" ? ` · 시험 교시 <b>${examN}</b>교시` : ""} · ${esc(msg)}`,
+      cls: "tt-fit" + (lvl === "long" ? " is-warn" : lvl === "tight" ? " is-tight" : ""),
+    };
+  }
+
+  function readTT(root) {
+    const host = root && root.nodeType === 1 ? root : $("#nfFormFields [data-tteditor]");
+    if (!host) return null;
+    return $$("[data-ttrow]", host).map((row) => ({
+      k: (($("[data-ttf=\"k\"]", row) || {}).value) || "etc",
+      name: String((($("[data-ttf=\"name\"]", row) || {}).value) || "").trim(),
+      time: String((($("[data-ttf=\"time\"]", row) || {}).value) || "").trim(),
+      note: String((($("[data-ttf=\"note\"]", row) || {}).value) || "").trim(),
+    }));
+  }
+
+  function paintTT(type, rows, editable) {
+    const cur = $("#nfFormFields [data-tteditor]");
+    if (!cur) return;
+    const wrap = document.createElement("div");
+    wrap.innerHTML = ttEditorHTML(type, rows, editable);
+    cur.replaceWith(wrap.firstElementChild);
+    if (type === "exam") syncExamDays();
+    renderFormPreview();
+  }
+
+  /* ── 정기고사 1~3일차 과목칸 — 시험 교시 수에 자동 연동 ── */
+  function examDayLabels() {
+    const rows = (readTT() || []).filter((r) => r.k === "exam");
+    return rows.map((r, i) => r.name || (i + 1) + "교시");
+  }
+  function daysHint(n) {
+    return `과목 칸은 위 일정표의 <b>시험 교시 ${n}개</b>에 맞춰 자동으로 늘고 줄어듭니다. 시험을 안 보는 날은 날짜를 비워 두면 인쇄에서 빠집니다.`;
+  }
+  function readDays() {
+    return [1, 2, 3].map((i) => {
+      const el = $('#nfFormFields [data-day="' + i + '"]');
+      if (!el) return { date: "", subjects: [] };
+      const dt = $('[data-ff="date' + i + '"]', el);
+      return { date: dt ? dt.value : "", subjects: $$("[data-subj]", el).map((inp) => String(inp.value || "").trim()) };
+    });
+  }
+  function daysHTML(days, labels) {
+    return [0, 1, 2].map((i) => {
+      const day = days[i] || { date: "", subjects: [] };
+      return `<fieldset class="ff-day" data-day="${i + 1}">
+        <legend>${i + 1}일차</legend>
+        <label>날짜 <input type="date" data-ff="date${i + 1}" value="${day.date || ""}"></label>
+        <div class="ff-subjs">${labels.map((lb, j) => `<label class="ff-subj"><span>${esc(lb || (j + 1) + "교시")}</span><input type="text" data-subj maxlength="12" value="${esc((day.subjects || [])[j] || "")}" placeholder="과목"></label>`).join("")}</div>
+      </fieldset>`;
+    }).join("");
+  }
+  function syncExamDays() {
+    const box = $("#nfFormFields .ff-days");
+    if (!box) return;
+    const labels = examDayLabels();
+    const n = Math.max(1, labels.length);
+    const hint = $("#nfFormFields [data-ff-dayshint]");
+    if (hint) hint.innerHTML = daysHint(n);
+    const curN = $$('[data-day="1"] [data-subj]').length;
+    if (curN === n) {
+      $$("[data-day]", box).forEach((dayEl) => {
+        $$("[data-subj]", dayEl).forEach((inp, j) => {
+          const sp = inp.parentNode ? inp.parentNode.querySelector("span") : null;
+          if (sp) sp.textContent = labels[j] || (j + 1) + "교시";
+        });
+      });
+      return;
+    }
+    box.innerHTML = daysHTML(readDays(), labels);
+  }
+
+  function readCalc(count) {
+    return {
+      start: ffVal("start", "09:00"),
+      lesson: Number(ffVal("lesson", 45)) || 45,
+      brk: Number(ffVal("brk", 10)),
+      lunch: Number(ffVal("lunch", 50)) || 50,
+      lunchAfter: Number(ffVal("lunchAfter", 4)) || 4,
+      count: Number(ffVal("count", count || 3)) || (count || 3),
+    };
+  }
+  function ttLessonMin(type) {
+    if (type === "shortday") return Number(ffVal("lesson", 40)) || 40;
+    const preset = ffVal("preset", "custom");
+    if (preset === "r5") return 40;
+    if (preset === "r10") return 35;
+    return 45;
+  }
+  function fillTimes(type, rows) {
+    const dur = ttLessonMin(type);
+    let t = "";
+    rows.forEach((r, i) => {
+      const end = timeEnd(r.time);
+      if (end) { t = end; return; }
+      const st = timeStart(r.time) || t || (i === 0 ? "09:00" : "");
+      if (!st) return;
+      const len = isExamLike(r.k) ? dur : /점심/.test(r.name) ? 50 : 10;
+      r.time = st + "~" + addMin(st, len);
+      t = addMin(st, len);
+    });
+  }
+
+  /** 시정 select 를 바꾸면 행을 다시 만든다 (커스텀 = 자유 편집) */
+  function setPreset(type, val, opts) {
+    const sel = $('#nfFormFields [data-ff="preset"]');
+    if (sel) sel.value = val;
+    const cbox = $("#nfFormFields .ff-custom");
+    if (cbox) cbox.hidden = val !== "custom";
+    const cur = readTT() || [];
+    const cnt = cur.filter((r) => isExamLike(r.k)).length || 3;
+    const keep = !!(opts && opts.keepRows);
+    let rows;
+    if (keep && val === "custom") rows = cur;
+    else if (type === "shortday") rows = ttRowsFromCalc("shortday", val === "custom" ? "custom" : val, readCalc(cnt));
+    else if (val === "custom") rows = cloneRows(TT_TEMPLATE[type] || []);
+    else rows = ttRowsFromCalc(type, val, readCalc(cnt));
+    paintTT(type, rows, val === "custom");
+  }
+
+  function ttAction(btn) {
+    const root = btn.closest("[data-tteditor]");
+    if (!root) return;
+    const type = root.dataset.ttType;
+    const editable = root.dataset.ttMode === "custom";
+    const act = btn.dataset.ttAct;
+
+    if (act === "preview") {
+      const form = readFormData(type, true);
+      if (!form || form.error) { toast((form && form.error) || "미리 볼 내용이 없습니다."); return; }
+      openPoster(formPoster(form, deptFoot()), {
+        title: "🖨️ " + (FORM_KINDS[type] ? FORM_KINDS[type].name : "서식") + " A4 미리보기",
+        hint: "지금 입력한 값 그대로 A4 1장에 맞춰 봅니다. [인쇄 / PDF 저장]으로 바로 인쇄할 수 있습니다.",
+      });
+      return;
+    }
+    if (act === "edit") { setPreset(type, "custom", { keepRows: true }); return; }
+    if (!editable) return;
+
+    let rows = readTT(root) || [];
+    const rowEl = btn.closest("[data-ttrow]");
+    const idx = rowEl ? $$("[data-ttrow]", root).indexOf(rowEl) : -1;
+
+    if (act === "add") {
+      const k = btn.dataset.k || "etc";
+      const same = rows.map((r, i) => (r.k === k ? i : -1)).filter((i) => i >= 0);
+      const at = same.length ? same[same.length - 1] + 1 : rows.length;
+      const nEx = rows.filter((r) => isExamLike(r.k)).length;
+      const name = isExamLike(k) ? (nEx + 1) + "교시"
+        : k === "ready" ? "안내" : k === "break" ? "휴식" : k === "prog" ? "프로그램" : "일정";
+      const prev = rows[at - 1];
+      const st = prev ? timeEnd(prev.time) : "";
+      const len = isExamLike(k) ? ttLessonMin(type) : k === "break" ? 10 : 10;
+      rows.splice(at, 0, { k: k, name: name, time: st ? st + "~" + addMin(st, len) : "", note: "" });
+      paintTT(type, rows, true);
+      setTimeout(() => {
+        const el = $$("#nfFormFields [data-ttrow]")[at];
+        const inp = el ? $('[data-ttf="name"]', el) : null;
+        if (inp) { inp.focus(); inp.select(); }
+      }, 30);
+      return;
+    }
+    if (act === "del") {
+      if (idx < 0) return;
+      rows.splice(idx, 1);
+      paintTT(type, rows, true);
+      return;
+    }
+    if (act === "up" || act === "down") {
+      if (idx < 0) return;
+      const to = act === "up" ? idx - 1 : idx + 1;
+      if (to < 0 || to >= rows.length) return;
+      const tmp = rows[idx]; rows[idx] = rows[to]; rows[to] = tmp;
+      paintTT(type, rows, true);
+      return;
+    }
+    if (act === "fill") {
+      fillTimes(type, rows);
+      paintTT(type, rows, true);
+      toast("시각을 순서대로 채웠습니다 — 필요하면 직접 고치세요.");
+      return;
+    }
+    if (act === "reset") {
+      const fresh = type === "shortday"
+        ? ttRowsFromCalc("shortday", "custom", readCalc())
+        : cloneRows(TT_TEMPLATE[type] || []);
+      paintTT(type, fresh, true);
+      toast("기본 템플릿으로 되돌렸습니다.");
+      return;
+    }
+  }
+
+  function deptFoot() {
+    const sel = $("#nfDept");
+    return (sel && sel.value) || myDept() || "교무기획부";
+  }
+
   function buildTimetable(o) {
     const opt = Object.assign({ start: "09:00", lesson: 45, brk: 10, lunch: 60, count: 7, lunchAfter: 4 }, o || {});
     const rows = [{ name: "조례", time: `${addMin(opt.start, -10)}~${opt.start}` }];
@@ -168,9 +494,11 @@
   function formFieldsHTML(type, form) {
     const d = (form && form.data) || {};
     if (type === "shortday") {
+      const preset = d.preset || "r5";
+      const rows = ttRowsFor("shortday", d);
       return `
       <div class="grid2">
-        <label>시정 <select data-ff="preset">${PRESETS.map(([v, l]) => `<option value="${v}" ${(d.preset || "r5") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>시정 <select data-ff="preset">${PRESETS.map(([v, l]) => `<option value="${v}" ${preset === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label>수업 교시 수 <input type="number" data-ff="count" min="2" max="8" value="${d.count || 4}"></label>
       </div>
       <div class="grid2">
@@ -178,7 +506,7 @@
         <label>마지막 날 <input type="date" data-ff="to" value="${d.to || ""}"></label>
       </div>
       <label>사유·행사명 <input type="text" data-ff="reason" maxlength="40" value="${esc(d.reason || "")}" placeholder="예) 2학기 기말고사"></label>
-      <div class="ff-custom" ${(d.preset || "r5") === "custom" ? "" : "hidden"}>
+      <div class="ff-custom" ${preset === "custom" ? "" : "hidden"}>
         <div class="grid3">
           <label>시작 시각 <input type="time" data-ff="start" value="${d.start || "09:00"}"></label>
           <label>1교시(분) <input type="number" data-ff="lesson" min="20" max="60" value="${d.lesson || 40}"></label>
@@ -189,30 +517,32 @@
           <label>점심 위치 <select data-ff="lunchAfter">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${Number(d.lunchAfter || 4) === n ? "selected" : ""}>${n}교시 후</option>`).join("")}</select></label>
         </div>
       </div>
-      <label>안내 문구 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 급식 12:00부터, 방과후 13:30 시작"></label>
-      <div class="ff-preview" data-ff-preview></div>`;
+      ${ttEditorHTML("shortday", rows, preset === "custom")}
+      <label>안내 문구 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 급식 12:00부터, 방과후 13:30 시작"></label>`;
     }
     if (type === "exam") {
-      const days = (d.days && d.days.length ? d.days : [{}, {}, {}]).slice(0, 3);
-      while (days.length < 3) days.push({});
+      const preset = d.preset || "custom";
+      const rows = ttRowsFor("exam", d);
+      const labels = rows.filter((r) => r.k === "exam").map((r, i) => r.name || (i + 1) + "교시");
+      const days = [0, 1, 2].map((i) => {
+        const day = (d.days || [])[i] || {};
+        return { date: day.date || "", subjects: (day.subjects || []).slice() };
+      });
       return `
       <div class="grid2">
         <label>시험명 <input type="text" data-ff="name" maxlength="40" value="${esc(d.name || "2학기 기말고사")}" placeholder="예) 2학기 기말고사"></label>
-        <label>시정 <select data-ff="preset">${PRESETS.filter((p) => p[0] !== "none").map(([v, l]) => `<option value="${v}" ${(d.preset || "r5") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>시정 <select data-ff="preset">${PRESETS.filter((p) => p[0] !== "none").map(([v, l]) => `<option value="${v}" ${preset === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </div>
-      <div class="ff-days">
-        ${days.map((day, i) => `
-          <fieldset class="ff-day"><legend>${i + 1}일차</legend>
-            <label>날짜 <input type="date" data-ff="date${i + 1}" value="${day.date || ""}"></label>
-            <label>1교시 <input type="text" data-ff="s${i + 1}1" maxlength="12" value="${esc((day.subjects || [])[0] || "")}" placeholder="국어"></label>
-            <label>2교시 <input type="text" data-ff="s${i + 1}2" maxlength="12" value="${esc((day.subjects || [])[1] || "")}" placeholder="수학"></label>
-            <label>3교시 <input type="text" data-ff="s${i + 1}3" maxlength="12" value="${esc((day.subjects || [])[2] || "")}" placeholder="영어"></label>
-          </fieldset>`).join("")}
+      ${ttEditorHTML("exam", rows, preset === "custom")}
+      <div class="ff-days-wrap">
+        <div class="ff-days" data-ff-days>${daysHTML(days, labels)}</div>
+        <p class="hint" data-ff-dayshint>${daysHint(Math.max(1, labels.length))}</p>
       </div>
-      <label>유의사항 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 시험 시작 10분 전 입실, 전자기기 소지 금지"></label>
-      <div class="ff-preview" data-ff-preview></div>`;
+      <label>유의사항 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 시험 시작 10분 전 입실, 전자기기 소지 금지"></label>`;
     }
     if (type === "event") {
+      const preset = d.preset || "custom";
+      const rows = ttRowsFor("event", d);
       const roles = (d.roles || []).map((r) => [r.role, r.who, r.where].filter(Boolean).join(", ")).join("\n");
       return `
       <div class="grid2">
@@ -223,27 +553,26 @@
         <label>장소 <input type="text" data-ff="place" maxlength="30" value="${esc(d.place || "")}" placeholder="예) 강당 · 운동장"></label>
         <label>대상 <input type="text" data-ff="target" maxlength="24" value="${esc(d.target || "전교생")}" placeholder="예) 전교생"></label>
       </div>
-      <label>변경 시정 <select data-ff="preset">${PRESETS.filter((p) => p[0] !== "custom").map(([v, l]) => `<option value="${v}" ${(d.preset || "r5") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>시정 <select data-ff="preset">${PRESETS.map(([v, l]) => `<option value="${v}" ${preset === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${ttEditorHTML("event", rows, preset === "custom")}
       <label>역할 · 동선 <span class="hint">(한 줄에 “역할, 담당, 위치” — 예: 무대·음향, 학교문화부, 강당 무대)</span>
         <textarea data-ff="roles" rows="4" maxlength="400" placeholder="총괄, 교무기획부장, 중앙 통제실(방송실)&#10;안전·질서, 생활지도부, 운동장 입구 · 계단">${esc(roles)}</textarea>
       </label>
-      <label>안내 문구 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 우천 시 강당 프로그램만 운영"></label>
-      <div class="ff-preview" data-ff-preview></div>`;
+      <label>안내 문구 <input type="text" data-ff="note" maxlength="90" value="${esc(d.note || "")}" placeholder="예) 우천 시 강당 프로그램만 운영"></label>`;
     }
     return "";
   }
 
+  /* 행·행사 일정의 "A4 1장에 들어가는지" 안내 — 실제 인쇄 결과는 PDF로 검증 */
   function renderFormPreview() {
-    const box = $("#nfFormFields [data-ff-preview]");
+    const box = $("#nfFormFields [data-ff-fit]");
     if (!box) return;
-    const typeEl = $("#nfFormType");
-    const type = typeEl ? typeEl.value : "";
-    const form = readFormData(type, true);
-    if (!form || form.error) { box.innerHTML = `<span class="hint">${esc((form && form.error) || "")}</span>`; return; }
-    const tt = form.kind === "shortday" ? timetableFor(form.data.preset, form.data) : form.kind === "exam" ? timetableFor(form.data.preset, { count: 3 }) : form.kind === "event" ? timetableFor(form.data.preset, { count: 4 }) : { rows: [] };
-    if (!tt.rows.length) { box.innerHTML = `<span class="hint">시정 없이 안내 문구만 인쇄합니다.</span>`; return; }
-    box.innerHTML = `<div class="ff-tt">${tt.rows.map((r) => `<span class="${r.lunch ? "is-lunch" : ""}"><b>${esc(r.name)}</b> ${esc(r.time)}</span>`).join("")}</div>
-      <div class="hint">마지막 시각 ${esc(tt.end)} 까지 — 포스터에 이 시정표가 그대로 인쇄됩니다.</div>`;
+    const root = $("#nfFormFields [data-tteditor]");
+    const rows = readTT(root);
+    if (!rows) { box.innerHTML = ""; return; }
+    const info = fitInfo(rows, root ? root.dataset.ttType : "");
+    box.innerHTML = info.html;
+    box.className = info.cls;
   }
 
   function readFormData(type, loose) {
@@ -263,17 +592,24 @@
         lunch: Number(ffVal("lunch", 50)) || 50,
         lunchAfter: Number(ffVal("lunchAfter", 4)) || 4,
       };
+      const rows = readTT();
+      if (rows && rows.length) data.tt = rows;
       if (!loose && !data.from) return { error: "단축수업 첫날을 골라 주세요." };
       if (data.to && data.to < data.from) return { error: "마지막 날이 첫날보다 빠릅니다." };
       return { kind: "shortday", data: data };
     }
     if (type === "exam") {
-      const days = [1, 2, 3].map((i) => ({
-        date: FF("date" + i),
-        subjects: [FF("s" + i + "1"), FF("s" + i + "2"), FF("s" + i + "3")],
-      })).filter((d) => d.date && d.subjects.some(Boolean));
-      const data = { name: ffVal("name", "정기고사"), preset: ffVal("preset", "r5"), days: days, note: FF("note") };
-      if (!loose && !days.length) return { error: "1일차 날짜와 과목을 먼저 넣어 주세요." };
+      const rows = readTT() || ttRowsFor("exam", null);
+      const days = readDays();
+      const kept = days.filter((dd) => dd.date && dd.subjects.some(Boolean));
+      const data = {
+        name: ffVal("name", "정기고사"),
+        preset: ffVal("preset", "custom"),
+        tt: rows,
+        days: kept.length ? kept : days,
+        note: FF("note"),
+      };
+      if (!loose && !kept.length) return { error: "1일차 날짜와 과목을 먼저 넣어 주세요." };
       return { kind: "exam", data: data };
     }
     if (type === "event") {
@@ -286,10 +622,12 @@
         date: FF("date") || todayISO(),
         place: FF("place"),
         target: FF("target"),
-        preset: ffVal("preset", "r5"),
+        preset: ffVal("preset", "custom"),
         roles: roles,
         note: FF("note"),
       };
+      const rows = readTT();
+      if (rows && rows.length) data.tt = rows;
       if (!loose && !FF("name")) return { error: "행사명을 적어 주세요." };
       return { kind: "event", data: data };
     }
@@ -302,18 +640,28 @@
     try { return (JSON.parse(localStorage.getItem("jurye.settings.v1") || "{}").year || 2026) + "학년도"; } catch (e) { return "2026학년도"; }
   };
 
-  function page(inner, footDept) {
-    return `<div class="pg">
+  function page(inner, footDept, opts) {
+    const o = opts || {};
+    const cls = "pg" + (o.fill ? " is-fill" : "") + (o.density ? " is-" + o.density : "");
+    return `<div class="${cls}">
       <div class="pg-head">
         <div class="pg-school">${esc(SCHOOL())}</div>
         <div class="pg-year">${esc(yearLabel())}</div>
       </div>
-      ${inner}
+      <div class="pg-bodywrap">${inner}</div>
       <div class="pg-foot">
         <span>${esc(footDept || "교무기획부")}</span>
         <span>출력 ${esc(todayISO())}</span>
       </div>
     </div>`;
+  }
+
+  /* 행이 많으면 글자를 조금 줄여 A4 1장을 지킨다 */
+  function densityOf(n) { return n > 11 ? "dense2" : n > 8 ? "dense1" : ""; }
+  function ttStrip(parts) {
+    const list = parts.filter((p) => p && p[1]);
+    if (!list.length) return "";
+    return `<div class="pg-strip">${list.map((p) => `<span><i>${esc(p[0])}</i><b>${esc(p[1])}</b></span>`).join("")}</div>`;
   }
 
   function rangeLabel(from, to) {
@@ -325,81 +673,114 @@
     return `${f.getFullYear()}.${pad(f.getMonth() + 1)}.${pad(f.getDate())}(${WD[f.getDay()]}) ~ ${pad(t.getMonth() + 1)}.${pad(t.getDate())}(${WD[t.getDay()]})`;
   }
 
-  /* ① 단축수업 시정표 — 1단 세로 표 (교시 | 시각 | 비고) */
+  /* ① 단축수업 시정표 — 행 단위 타임테이블 (교시 | 시각 | 비고) */
   function posterShortday(form, footDept) {
     const d = form.data;
-    const tt = timetableFor(d.preset, d);
-    const rows = tt.rows;
-    const lunch = rows.find((r) => r.lunch);
-    const periods = rows.filter((r) => /교시$/.test(r.name));
-    const lastPeriod = periods[periods.length - 1];
-    const chip = (k, v) => `<span><i>${esc(k)}</i><b>${esc(v)}</b></span>`;
-    const bodyRows = rows
-      .map((r) => {
-        const note = r.lunch ? "점심시간" : lastPeriod && r.name === lastPeriod.name ? "수업 종료" : "";
-        const cls = r.lunch ? "is-lunch" : lastPeriod && r.name === lastPeriod.name ? "is-last" : "";
-        return `<tr class="${cls}">
-          <td class="tt-n ${r.lunch ? "lunch" : ""}">${esc(r.name)}</td>
+    const rows = ttRowsFor("shortday", d);
+    const lessons = rows.filter((r) => isExamLike(r.k));
+    const lunch = rows.filter((r) => r.k === "break" && /점심/.test(r.name)).pop();
+    const last = rows[rows.length - 1] || {};
+    const hasNote = rows.some((r) => r.note && r.note !== "점심시간");
+    const bodyRows = rows.map((r) => {
+      const cls = (TT_KIND[r.k] || {}).cls || "";
+      const note = r.note || (/점심/.test(r.name) ? "점심시간" : isExamLike(r.k) && r === lessons[lessons.length - 1] ? "수업 종료" : "");
+      return `<tr class="${cls}">
+          <td class="tt-n">${esc(r.name)}</td>
           <td class="tt-t">${esc(r.time)}</td>
-          <td class="small note">${esc(note)}</td>
+          ${hasNote ? `<td class="rspan note">${esc(note)}</td>` : ""}
         </tr>`;
-      })
-      .join("");
-    const body = `
+    }).join("");
+    const inner = `
       <h1 class="pg-title">단축수업 시정표</h1>
       <div class="pg-sub">${esc(rangeLabel(d.from, d.to))}${d.reason ? " · " + esc(d.reason) : ""}</div>
-      ${rows.length ? `<div class="pg-strip">
-        ${chip("수업 시정", presetLabel(d.preset).replace(/\s*\(.*\)/, ""))}
-        ${periods.length ? chip("수업 교시", periods.length + "교시") : ""}
-        ${lunch ? chip("점심", lunch.time) : ""}
-        ${tt.end ? chip("하교", tt.end) : ""}
-      </div>` : ""}
-      ${rows.length ? `<table class="pg-table tt">
-        <thead><tr><th>교시</th><th>시각</th><th>비고</th></tr></thead>
-        <tbody>${bodyRows}</tbody>
-      </table>` : ""}
+      ${rows.length ? ttStrip([
+        ["수업 시정", presetLabel(d.preset).replace(/\s*\(.*\)/, "")],
+        ["수업 교시", lessons.length ? lessons.length + "교시" : ""],
+        ["점심", lunch ? lunch.time : ""],
+        ["하교", rows.length ? timeEnd(last.time) : ""],
+      ]) : ""}
+      ${rows.length ? `<div class="pg-main">
+        <table class="pg-table pg-tt${hasNote ? "" : " pg-big"}">
+          <thead><tr><th class="w-tt">교시</th><th class="w-time">시각</th>${hasNote ? "<th>비고</th>" : ""}</tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>` : `<div class="pg-main"><div class="pg-emph">시정 없이 안내 문구만 인쇄합니다.</div></div>`}
       ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}`;
-    return page(body, footDept);
+    return page(inner, footDept, { fill: !!rows.length, density: densityOf(rows.length) });
   }
 
-  /* ② 정기고사 일정·과목표 */
+  /* ② 정기고사 일정·과목표 — 행 단위 타임테이블 + 1~3일차 과목 */
   function posterExam(form, footDept) {
     const d = form.data;
-    const tt = timetableFor(d.preset, { count: 3 });
-    const rows = tt.rows.filter((r) => /교시$/.test(r.name)).slice(0, 3);
-    const days = d.days || [];
-    const head = `<tr><th class="w-tt">교시</th><th class="w-time">시각</th>${days.map((day) => `<th>${esc(mdw(day.date))}</th>`).join("")}</tr>`;
-    const bodyRows = rows.map((r, i) => `<tr>
-      <td class="tt-n">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td>
-      ${days.map((day) => `<td class="subj">${esc((day.subjects || [])[i] || (i === rows.length - 1 ? "—" : ""))}</td>`).join("")}
-    </tr>`).join("");
+    const rows = ttRowsFor("exam", d);
+    const days = (d.days && d.days.length ? d.days : [{ date: "", subjects: [] }]).slice(0, 3);
+    const examRows = rows.filter((r) => r.k === "exam");
+    const realDays = days.filter((x) => x.date);
+    const head = `<tr><th class="w-tt">구분</th><th class="w-time">시각</th>${days.map((day, i) => `<th>${esc(day.date ? mdw(day.date) : (i + 1) + "일차")}</th>`).join("")}</tr>`;
+    let ei = -1;
+    const bodyRows = rows.map((r) => {
+      const isEx = r.k === "exam";
+      if (isEx) ei++;
+      const cls = (TT_KIND[r.k] || {}).cls || "";
+      const cells = isEx
+        ? days.map((day) => `<td class="subj">${esc((day.subjects || [])[ei] || "")}</td>`).join("")
+        : `<td class="rspan" colspan="${days.length}">${esc(r.note || "")}</td>`;
+      return `<tr class="${cls}"><td class="tt-n">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td>${cells}</tr>`;
+    }).join("");
+    const first = rows[0] || {};
+    const last = rows[rows.length - 1] || {};
     const inner = `
       <h1 class="pg-title">${esc(d.name || "정기고사")} 일정·과목표</h1>
-      <div class="pg-sub">${days.length ? days.map((day) => esc(mdw(day.date))).join(" · ") : ""}${d.preset ? " · " + esc(presetLabel(d.preset)) : ""}</div>
-      <table class="pg-table">${head ? `<thead>${head}</thead>` : ""}<tbody>${bodyRows}</tbody></table>
-      <div class="pg-note"><b>유의</b> ${esc(d.note || "시험 시작 10분 전까지 입실하고, 교과서·전자기기는 가방에 넣어 둡니다.")}</div>
-      <div class="pg-line">교무기획부 · 시험 당일 시정은 상황에 따라 조정될 수 있습니다.</div>`;
-    return page(inner, footDept);
+      <div class="pg-sub">${realDays.length ? realDays.map((day) => esc(mdw(day.date))).join(" · ") : "시험 일정"}${d.preset && d.preset !== "custom" ? " · " + esc(presetLabel(d.preset)) : ""}</div>
+      ${ttStrip([
+        ["시험일", (realDays.length || days.length) + "일"],
+        ["시험 교시", examRows.length ? examRows.length + "교시" : ""],
+        ["입실", timeStart(first.time)],
+        ["종료", timeEnd(last.time)],
+      ])}
+      <div class="pg-main">
+        <table class="pg-table pg-tt">
+          <thead>${head}</thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+      <div class="pg-note"><b>유의</b> ${esc(d.note || "시험 시작 10분 전까지 입실하고, 교과서·전자기기는 가방에 넣어 둡니다.")}</div>`;
+    return page(inner, footDept, { fill: true, density: densityOf(rows.length) });
   }
 
-  /* ③ 교내 행사 당일 운영표 */
+  /* ③ 교내 행사 당일 운영표 — 행 단위 타임테이블 + 역할·동선 */
   function posterEvent(form, footDept) {
     const d = form.data;
-    const tt = timetableFor(d.preset, { count: 4 });
-    const ttRows = tt.rows;
-    const roleRows = (d.roles || []).map((r) => `<tr><td class="tt-n">${esc(r.role)}</td><td>${esc(r.who)}</td><td>${esc(r.where)}</td></tr>`).join("");
+    const rows = ttRowsFor("event", d);
+    const first = rows[0] || {};
+    const last = rows[rows.length - 1] || {};
+    const ttBody = rows.map((r) => `<tr class="${(TT_KIND[r.k] || {}).cls || ""}">
+        <td class="tt-n">${esc(r.name)}</td>
+        <td class="tt-t">${esc(r.time)}</td>
+        <td class="rspan">${esc(r.note || "")}</td>
+      </tr>`).join("");
+    const roleRows = (d.roles || []).map((r) => `<tr><td class="tt-n">${esc(r.role)}</td><td class="rspan">${esc(r.who)}</td><td class="rspan">${esc(r.where)}</td></tr>`).join("");
     const inner = `
       <h1 class="pg-title">${esc(d.name || "교내 행사")} 당일 운영표</h1>
       <div class="pg-sub">${esc(rangeLabel(d.date, d.date))}${d.place ? " · " + esc(d.place) : ""}${d.target ? " · " + esc(d.target) : ""}</div>
-      ${ttRows.length ? `<table class="pg-table tt op-tt">
-        <thead><tr><th>교시</th><th>시각</th></tr></thead>
-        <tbody>
-        ${ttRows.map((r) => `<tr class="${r.lunch ? "is-lunch" : ""}"><td class="tt-n ${r.lunch ? "lunch" : ""}">${esc(r.name)}</td><td class="tt-t">${esc(r.time)}</td></tr>`).join("")}
-      </tbody></table>` : ""}
-      ${roleRows ? `<h2 class="pg-h2">역할 · 동선</h2>
-      <table class="pg-table"><thead><tr><th class="w-role">역할</th><th class="w-who">담당</th><th>위치 · 동선</th></tr></thead><tbody>${roleRows}</tbody></table>` : ""}
+      ${ttStrip([
+        ["시작", timeStart(first.time)],
+        ["종료", timeEnd(last.time)],
+        ["프로그램", String(rows.filter((r) => r.k === "prog").length || "")],
+        ["역할", String((d.roles || []).length || "")],
+      ])}
+      <div class="pg-main">
+        ${rows.length ? `<table class="pg-table pg-tt op-tt">
+          <thead><tr><th class="w-tt">구분</th><th class="w-time">시각</th><th>내용 · 비고</th></tr></thead>
+          <tbody>${ttBody}</tbody>
+        </table>` : ""}
+        ${roleRows ? `<table class="pg-table pg-roles">
+          <thead><tr><th class="w-role">역할</th><th class="w-who">담당</th><th>위치 · 동선</th></tr></thead>
+          <tbody>${roleRows}</tbody>
+        </table>` : ""}
+      </div>
       ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}`;
-    return page(inner, footDept);
+    return page(inner, footDept, { fill: true, density: densityOf(rows.length + (d.roles || []).length) });
   }
 
   /* ④ 일반 공지 1장 포스터 */
@@ -449,12 +830,12 @@
     const prev = $("#posterPreview");
     const scaler = $("#posterScaler");
     if (!scroll || !prev || !scaler) return;
-    const availW = Math.max(220, scroll.clientWidth - 16);
-    const availH = Math.max(260, (scroll.clientHeight || Math.round(window.innerHeight * 0.6)) - 16);
-    const s = Math.min(1, availW / 733, availH / 1062);
+    const availW = Math.max(220, scroll.clientWidth - 20);
+    const availH = Math.max(260, (scroll.clientHeight || Math.round(window.innerHeight * 0.6)) - 20);
+    const s = Math.min(1, availW / 718, availH / 1047);
     prev.style.transform = `scale(${s})`;
-    scaler.style.height = Math.round(1062 * s) + "px";
-    scaler.style.width = Math.round(733 * s) + "px";
+    scaler.style.height = Math.round(1047 * s) + "px";
+    scaler.style.width = Math.round(718 * s) + "px";
     scaler.style.margin = "0 auto";
   }
 
@@ -537,7 +918,7 @@
     exam: {
       kind: "exam",
       data: {
-        name: "2학기 기말고사", preset: "r5",
+        name: "2학기 기말고사", preset: "custom", tt: [{ k: "ready", name: "입실", time: "08:45까지", note: "08:45까지 착석" }, { k: "ready", name: "OMR 배부·사전안내", time: "08:50~09:00", note: "" }, { k: "exam", name: "1교시", time: "09:00~09:45", note: "" }, { k: "break", name: "휴식", time: "09:45~10:00", note: "" }, { k: "exam", name: "2교시", time: "10:00~10:45", note: "" }, { k: "break", name: "휴식", time: "10:45~11:00", note: "" }, { k: "exam", name: "3교시", time: "11:00~11:45", note: "" }],
         days: [
           { date: "2026-12-16", subjects: ["국어", "수학", "영어"] },
           { date: "2026-12-17", subjects: ["과학", "사회", "역사"] },
@@ -549,7 +930,15 @@
     event: {
       kind: "event",
       data: {
-        name: "주례 축제", date: "2026-12-22", place: "강당 · 운동장", target: "전교생", preset: "r5",
+        name: "주례 축제", date: "2026-12-22", place: "강당 · 운동장", target: "전교생", preset: "custom",
+        tt: [
+          { k: "ready", name: "등교·입장", time: "08:50~09:10", note: "학년별 대기" },
+          { k: "prog", name: "개회식", time: "09:10~09:40", note: "강당" },
+          { k: "prog", name: "1부 체험마당", time: "09:40~11:20", note: "학년별 순환" },
+          { k: "break", name: "점심", time: "11:20~12:10", note: "" },
+          { k: "prog", name: "2부 공연", time: "12:10~14:00", note: "강당" },
+          { k: "etc", name: "정리·하교", time: "14:00~14:30", note: "" },
+        ],
         roles: [
           { role: "총괄", who: "교무기획부장", where: "중앙 통제실(방송실)" },
           { role: "무대·음향", who: "학교문화부", where: "강당 무대" },
@@ -1256,6 +1645,10 @@
       if (t.closest("[data-pclose]")) { $("#modalPoster").hidden = true; return; }
       if (t.closest("#btnPosterPrint")) { printPoster(); return; }
 
+      /* 행 단위 타임테이블 편집기 (공지 작성 모달 안) */
+      const ttBtn = t.closest("[data-tt-act]");
+      if (ttBtn && ttBtn.closest("#nfFormFields")) { ttAction(ttBtn); return; }
+
       /* 서식함 */
       const newFm = t.closest("[data-fm-new]");
       if (newFm) {
@@ -1393,6 +1786,17 @@
         return;
       }
       if (t.id === "nfFormType") { renderFormPreview(); return; }
+      if (t.matches('#nfFormFields [data-ff="preset"]')) {
+        const root = $("#nfFormFields [data-tteditor]");
+        if (root) { setPreset(root.dataset.ttType, t.value); return; }
+      }
+      if (t.matches('#nfFormFields [data-ff="count"]')) {
+        const root = $("#nfFormFields [data-tteditor]");
+        if (root && root.dataset.ttType === "shortday" && root.dataset.ttMode === "custom") {
+          setPreset("shortday", "custom");
+          return;
+        }
+      }
       if (t.matches('[data-ff="preset"]')) {
         const box = $("#nfFormFields .ff-custom");
         if (box) box.hidden = t.value !== "custom";
@@ -1406,6 +1810,7 @@
       const t = e.target;
       if (!(t instanceof Element)) return;
       if (t.closest("#nfFormFields")) renderFormPreview();
+      if (t.matches('#nfFormFields [data-ttf="name"], #nfFormFields [data-ttf="k"]')) syncExamDays();
       if (t.closest("#acScheds") && t.matches('[data-sc="start"],[data-sc="end"]')) markTodaySched();
     });
 

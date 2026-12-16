@@ -258,10 +258,12 @@
   function rowActions(n) {
     const hasForm = !!(n.form && n.form.kind);
     const manage = canManage(n);
+    /* 첨부 서식이 있으면 완성본 하나로, 없으면 일반 포스터 하나로 — 인쇄 버튼은 항상 1개 */
     const bits = [
-      `<button type="button" class="mini-btn is-print" data-poster title="교실 게시용 A4 1장으로 인쇄">🖨️ 1장 포스터 인쇄</button>`,
+      hasForm
+        ? `<button type="button" class="mini-btn is-print is-form" data-poster-form title="첨부 서식까지 채운 A4 1장으로 인쇄">🖨️ A4 포스터 인쇄</button>`
+        : `<button type="button" class="mini-btn is-print" data-poster title="교실 게시용 A4 1장으로 인쇄">🖨️ 1장 포스터 인쇄</button>`,
     ];
-    if (hasForm) bits.push(`<button type="button" class="mini-btn is-print is-form" data-poster-form title="첨부 서식까지 채운 완성본 A4">🖨️ 완성본 A4 인쇄</button>`);
     if (isLeader()) bits.push(`<button type="button" class="mini-btn is-copy" data-copy>쿨메신저 1줄 복사</button>`);
     if (manage) bits.push(`<button type="button" class="mini-btn" data-edit>수정</button><button type="button" class="mini-btn is-del" data-del>삭제</button>`);
     return `<div class="nrow-acts">${bits.join("")}</div>`;
@@ -272,8 +274,9 @@
     const time = hhmm(n.createdAt);
     const manage = canManage(n);
     const who = n.dept || n.author || "";
-    const bits = [`<button type="button" class="btn-print" data-poster><span class="ic">🖨️</span> 1장 포스터 인쇄</button>`];
-    if (hasForm) bits.push(`<button type="button" class="btn-print is-plain" data-poster-form><span class="ic">🖨️</span> 완성본 A4 인쇄</button>`);
+    const bits = [hasForm
+      ? `<button type="button" class="btn-print is-plain" data-poster-form><span class="ic">🖨️</span> A4 포스터 인쇄</button>`
+      : `<button type="button" class="btn-print" data-poster><span class="ic">🖨️</span> 1장 포스터 인쇄</button>`];
     if (isLeader()) bits.push(`<button type="button" class="btn-print is-ghost" data-copy>쿨메신저 1줄 복사</button>`);
     if (manage) bits.push(`<button type="button" class="btn-print is-ghost" data-edit>수정</button><button type="button" class="btn-print is-ghost" data-del>삭제</button>`);
     return `<article class="urgent" data-nid="${esc(n.id)}">
@@ -411,8 +414,9 @@
       <p class="na-body">${esc(n.body)}</p>
       <div class="na-acts">
         <button type="button" class="nb-btn is-copy" data-copy>쿨메신저 1줄 복사</button>
-        <button type="button" class="nb-btn is-print" data-poster>🖨️ 1장 포스터 인쇄</button>
-        ${hasForm ? '<button type="button" class="nb-btn is-print is-form" data-poster-form>🖨️ 완성본 A4 인쇄</button>' : ""}
+        ${hasForm
+          ? '<button type="button" class="nb-btn is-print is-form" data-poster-form>🖨️ A4 포스터 인쇄</button>'
+          : '<button type="button" class="nb-btn is-print" data-poster>🖨️ 1장 포스터 인쇄</button>'}
         ${longBody ? '<button type="button" class="nb-btn is-more" data-more>더 보기</button>' : ""}
         ${manage ? '<button type="button" class="nb-btn" data-edit>수정</button><button type="button" class="nb-btn is-del" data-del>삭제</button>' : ""}
       </div>
