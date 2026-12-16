@@ -492,7 +492,7 @@ table.sheet .chk-row td{background:#FCFCFD}
 .modal-back{position:absolute;inset:0;background:rgba(16,24,40,.45);backdrop-filter:blur(3px)}
 .modal-card{
   position:relative;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(16,24,40,.24);
-  padding:20px 22px;width:min(560px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;
+  padding:var(--mpy,20px) var(--mpx,22px);width:min(560px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;
 }
 .modal-card.wide{width:min(760px,100%)}
 /* 내용이 길어져도 탭 줄·버튼이 눌려 뭉개지지 않게 — 길면 카드 안에서 스크롤한다 */
@@ -516,6 +516,13 @@ table.sheet .chk-row td{background:#FCFCFD}
 .dept-check label{flex-direction:row;align-items:center;gap:5px;background:#F9FAFB;border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:11.5px;cursor:pointer;font-weight:600}
 .dept-check input{accent-color:var(--accent)}
 .modal-actions{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
+/* 내용이 길어 Õ가로/세로로 스크롤될 때도 [저장]·[취소]가 카드 아래에 붙어 항상 보이게 */
+.modal-card .modal-actions{
+  position:sticky;bottom:calc(-1 * var(--mpy,20px));z-index:3;
+  margin-bottom:calc(-1 * var(--mpy,20px));
+  padding:9px 0 11px;background:#fff;
+  box-shadow:0 -1px 0 var(--line);
+}
 .form-msg{margin:0;font-size:11.5px;color:var(--urgent);min-height:15px}
 .tabs-mini{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px;overflow-x:auto}
 .tab-mini{border:0;background:#F2F4F7;border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:650;color:var(--ink-2);cursor:pointer;white-space:nowrap}
@@ -894,7 +901,7 @@ body.big-text .modal-card{zoom:1.06}
   .poster-modal{padding:14px 12px}
   .poster-scroll{height:min(52vh,420px)}
   .modal{padding:12px}
-  .modal-card{padding:16px 15px;border-radius:16px}
+  .modal-card{--mpy:16px;--mpx:15px;padding:16px 15px;border-radius:16px}
   /* 결재·대결 라인 편집 — 좁은 폰에서도 한 줄이 카드로 정리되어 ✕·안내 문구가 잘리지 않는다 */
   .modal-card .grid2{grid-template-columns:minmax(0,1fr)}
   #modalActing .modal-card{gap:9px}
