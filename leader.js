@@ -31,7 +31,7 @@
     loading = true;
     loadErr = "";
     renderShell();
-    const url = "data/leader-cases.json?v=" + (window.JURYEE_LEADER_V || "20261216");
+    const url = "data/leader-cases.json?v=" + (window.JURYEE_LEADER_V || "20261216b");
     fetch(url, { cache: "no-cache" })
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then((json) => {
