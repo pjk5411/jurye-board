@@ -992,11 +992,40 @@
   }
 
   /* ── 대결·결재라인 배너 ────────────────────────────── */
+  function actingIsOn() {
+    const a = state.acting || {};
+    return !!a.on && (a.lines || []).some((l) => l.role);
+  }
+
+  /** 배너가 꺼져 있어도 편집 창에 들어갈 수 있도록 두 자리에 진입 버튼을 둔다:
+   *  실시간 교무 공지 헤더의 [📌 결재 배너] · 설정 → 기본의 [✎ 오늘의 결재·대결 라인 설정] */
+  function renderActingControls() {
+    const on = actingIsOn();
+    const nb = $("#nbActingBtn");
+    if (nb) {
+      nb.hidden = !isLeader();
+      nb.classList.toggle("is-on", on);
+      nb.title = on
+        ? "오늘의 결재 배너가 켜져 있습니다 — 눌러서 대결 라인 편집"
+        : "오늘의 결재 배너가 꺼져 있습니다 — 눌러서 켜기 (교무부장)";
+    }
+    const entry = $("#actingEntry");
+    if (entry) entry.hidden = !isLeader();
+    const stateEl = $("#actingEntryState");
+    if (stateEl) {
+      const lines = ((state.acting || {}).lines || []).filter((l) => l.role);
+      stateEl.textContent = on
+        ? "지금 켜짐 · " + lines.map((l) => `${l.role}${l.delegate ? " → " + l.delegate + " 대결" : " " + (l.state || "부재")}`).join(" · ")
+        : "지금 꺼짐 — 전 교직원 화면에 배너가 보이지 않습니다.";
+    }
+  }
+
   function renderActing() {
+    renderActingControls();
     const box = $("#actingBanner");
     if (!box) return;
     const a = state.acting || {};
-    const show = !!a.on && (a.lines || []).some((l) => l.role);
+    const show = actingIsOn();
     box.hidden = !show;
     document.body.classList.toggle("has-acting", show);
     if (!show) { box.innerHTML = ""; return; }
@@ -1023,10 +1052,10 @@
   }
   function actingRow(l) {
     return `<div class="ac-row">
-      <input type="text" data-ac="role" maxlength="12" value="${esc(l.role || "")}" placeholder="교감">
-      <input type="text" data-ac="state" maxlength="20" value="${esc(l.state || "")}" placeholder="관내 출장 / 연가">
-      <input type="text" data-ac="delegate" maxlength="16" value="${esc(l.delegate || "")}" placeholder="대결자 (교무기획부장)">
-      <button type="button" class="btn btn-ghost btn-xs" data-ac-del>✕</button>
+      <label class="ac-cell ac-role"><span class="ac-lbl">부재자</span><input type="text" data-ac="role" maxlength="12" value="${esc(l.role || "")}" placeholder="교감"></label>
+      <label class="ac-cell ac-state"><span class="ac-lbl">사유</span><input type="text" data-ac="state" maxlength="20" value="${esc(l.state || "")}" placeholder="관내 출장 / 연가"></label>
+      <label class="ac-cell ac-delegate"><span class="ac-lbl">대결자</span><input type="text" data-ac="delegate" maxlength="16" value="${esc(l.delegate || "")}" placeholder="대결자 (교무기획부장)"></label>
+      <button type="button" class="btn btn-ghost btn-xs" data-ac-del aria-label="이 줄 지우기">✕</button>
     </div>`;
   }
   function submitActing(e) {
@@ -1196,6 +1225,8 @@
 
       /* 대결 배너 */
       if (t.closest("#abEdit")) { if (isLeader()) openActingEditor(); else toast("대결 라인은 교무부장이 편집합니다 — 지금 화면은 " + role().label + "입니다."); return; }
+      /* 배너가 꺼져 있어도 열 수 있는 진입 버튼 (공지 헤더 · 설정 → 기본) */
+      if (t.closest("#nbActingBtn") || t.closest("#btnActingSettings")) { openActingEditor(); return; }
       if (t.closest("[data-ac-del]")) { const row = t.closest(".ac-row"); if (row) row.remove(); return; }
       if (t.closest("#acAddRow")) {
         const box = $("#acRows");
@@ -1277,7 +1308,7 @@
     $("#actingForm") && $("#actingForm").addEventListener("submit", submitActing);
 
     document.addEventListener("jurye:leader", () => { renderActing(); renderForms(); renderSurveyView(); renderRosterEditor(); });
-    document.addEventListener("jurye:settings", () => { renderRosterEditor(); });
+    document.addEventListener("jurye:settings", () => { renderRosterEditor(); renderActingControls(); });
     document.addEventListener("jurye:restore", () => {
       state.surveys = load(K.surveys, null) || state.surveys;
       state.collects = load(K.collect, null) || state.collects;

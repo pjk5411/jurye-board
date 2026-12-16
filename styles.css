@@ -172,6 +172,8 @@ sup{font-size:.62em;line-height:0;vertical-align:super}
 .n-head-r{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
 .lnk-btn{font-size:11.5px;font-weight:600;color:var(--sub);white-space:nowrap;padding:2px 2px;border-radius:6px}
 .lnk-btn:hover{color:var(--accent)}
+.lnk-btn.is-on{color:var(--amber)}
+.acting-entry .role-head{align-items:center}
 .nb-sync{
   font-size:10.5px;font-weight:650;color:var(--muted);background:var(--line-2);border-radius:999px;
   padding:2px 8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;
@@ -493,14 +495,20 @@ table.sheet .chk-row td{background:#FCFCFD}
   padding:20px 22px;width:min(560px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;
 }
 .modal-card.wide{width:min(760px,100%)}
+/* 내용이 길어져도 탭 줄·버튼이 눌려 뭉개지지 않게 — 길면 카드 안에서 스크롤한다 */
+.modal-card>*{flex:0 0 auto}
 .modal-card h2{margin:0 0 4px;font-size:16.5px;letter-spacing:-.025em}
 .modal-card label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:650;color:var(--ink-2)}
 .modal-card input[type=text],.modal-card input[type=date],.modal-card input[type=number],.modal-card input[type=time],.modal-card select,.modal-card textarea{
   border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.8px;font-weight:500;color:var(--ink);background:#fff;outline:none;
 }
 .modal-card input:focus,.modal-card select:focus,.modal-card textarea:focus{border-color:#B9C6F0;box-shadow:0 0 0 3px rgba(47,95,224,.1)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+/* 모달 안 입력칸은 폭을 칸에 맞춘다 — 긴 placeholder·날짜칸의 최소 폭 때문에
+   모바일에서 모달이 가로로 삐져나오던 문제(390px)를 막는다 */
+.modal-card input:not([type=checkbox]):not([type=radio]),
+.modal-card select,.modal-card textarea{width:100%;min-width:0;max-width:100%}
 @media (max-width:560px){ .grid3{grid-template-columns:1fr} }
 .dept-field{border:1px solid var(--line);border-radius:11px;padding:8px 10px 10px;margin:0}
 .dept-field legend{font-size:11.5px;font-weight:650;color:var(--ink-2);padding:0 4px}
@@ -589,10 +597,13 @@ table.sheet .chk-row td{background:#FCFCFD}
 .modal-card label.switch-row{display:flex;flex-direction:row;align-items:center;gap:9px;font-size:12px;font-weight:600;color:var(--ink-2);background:#F9FAFB;border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;line-height:1.45}
 .modal-card label.switch-row b{font-weight:750;color:var(--ink)}
 .switch-row input{accent-color:var(--accent);width:16px;height:16px;flex:0 0 auto}
-.acting-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
-.ac-row{display:grid;grid-template-columns:1fr 1fr 1.2fr auto;gap:6px}
-.ac-row input{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;outline:none}
-@media (max-width:560px){ .ac-row{grid-template-columns:1fr 1fr} }
+.acting-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;min-width:0}
+.ac-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:6px;align-items:center;min-width:0}
+.ac-cell{display:flex;flex-direction:column;gap:3px;min-width:0;margin:0}
+.ac-lbl{display:none;font-size:10.5px;font-weight:700;color:var(--muted);letter-spacing:-.01em;line-height:1.2}
+.ac-row input{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;outline:none;width:100%;min-width:0}
+.ac-row [data-ac-del]{flex:0 0 auto;width:26px;height:26px;display:grid;place-items:center;padding:0;font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:7px;background:#fff}
+.ac-row [data-ac-del]:hover{color:var(--urgent);border-color:#F4C7C3;background:var(--urgent-soft)}
 
 /* ───────── 토스트 ───────── */
 .toast{
@@ -884,6 +895,21 @@ body.big-text .modal-card{zoom:1.06}
   .poster-scroll{height:min(52vh,420px)}
   .modal{padding:12px}
   .modal-card{padding:16px 15px;border-radius:16px}
+  /* 결재·대결 라인 편집 — 좁은 폰에서도 한 줄이 카드로 정리되어 ✕·안내 문구가 잘리지 않는다 */
+  .modal-card .grid2{grid-template-columns:minmax(0,1fr)}
+  #modalActing .modal-card{gap:9px}
+  #modalActing .dept-field{padding:8px 8px 9px}
+  .acting-rows{gap:8px}
+  .ac-row{
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"role del" "state state" "delegate delegate";
+    gap:5px;padding:7px;border:1px solid var(--line);border-radius:10px;background:#FCFCFD;
+  }
+  .ac-lbl{display:block}
+  .ac-role{grid-area:role}
+  .ac-state{grid-area:state}
+  .ac-delegate{grid-area:delegate}
+  .ac-row [data-ac-del]{grid-area:del;justify-self:end;align-self:center;width:30px;height:30px;font-size:13px}
   .week-label{font-size:12px}
 }
 @media (max-width:380px){

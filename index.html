@@ -65,6 +65,7 @@
           <div class="n-head-r">
             <button class="lnk-btn" id="nbCopyAll" type="button" title="보이는 공지를 쿨메신저 1줄 형식으로 모두 복사">쿨메신저 1줄 복사</button>
             <button class="lnk-btn" id="nbArchiveBtn" type="button">지난 공지</button>
+            <button class="lnk-btn" id="nbActingBtn" type="button" hidden title="오늘의 결재 배너 켜기·대결 라인 편집 (교무부장)">📌 결재 배너</button>
             <button class="btn-top is-primary" id="nbAddBtn" type="button" hidden>＋ 공지 올리기</button>
           </div>
         </div>
@@ -228,6 +229,15 @@
         <label>내 이름 <input type="text" id="sMyName" maxlength="20" placeholder="예) 박재국 (목록에 없으면 직접 입력)"></label>
       </div>
       <p class="hint">내 부서·내 이름을 정해 두면 학사일정 탭의 <b>내 업무 모아보기</b>에 이번 주 업무와 <b>D-7 마감</b>이 먼저 모입니다. 이름은 이 브라우저에만 저장됩니다.</p>
+
+      <div class="role-box acting-entry" id="actingEntry" hidden>
+        <div class="role-head"><b>오늘의 전결·대결 라인</b> <span class="hint">헤더 아래 1줄 배너로 표시됩니다.</span></div>
+        <p class="hint">교장·교감 출장/연가가 있을 때만 켜 두세요. 켜면 헤더 아래 <b>1줄 배너</b>로 전 교직원에게 보입니다.</p>
+        <div class="row-btns">
+          <button class="btn btn-soft" id="btnActingSettings" type="button">✎ 오늘의 결재·대결 라인 설정</button>
+          <span class="hint" id="actingEntryState"></span>
+        </div>
+      </div>
 
       <div class="role-box" id="roleBox">
         <div class="role-head"><b>현재 권한</b> <span class="role-pill" id="sRoleLabel">—</span></div>
