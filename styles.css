@@ -996,22 +996,37 @@ body.big-text .modal-card{zoom:1.06}
 .lc-cheat-note{margin-top:9px;padding:8px 10px;border-radius:9px;background:#F7F8FA;font-size:10.8px;color:var(--sub);line-height:1.6}
 
 /* 결과 */
-.lc-resbar{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:1px 2px 0;font-size:12px;color:var(--sub)}
+.lc-resbar{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:1px 2px 0;font-size:12px;color:var(--sub);flex-wrap:wrap}
 .lc-resbar b{color:var(--ink);font-size:13px}
-.lc-catnow{color:var(--muted);font-size:11px}
+.lc-catnow{color:var(--muted);font-size:11px;white-space:nowrap}
 .lc-resbar-hint{font-size:10.5px;color:var(--muted)}
-.lc-list{display:flex;flex-direction:column;gap:11px}
-.lc-card{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:16px 18px 14px}
-.lc-card-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.lc-list{display:flex;flex-direction:column;gap:9px}
+.lc-card{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.lc-card.is-open{border-color:#CBD6EC;box-shadow:0 2px 10px rgba(16,24,40,.07)}
+.lc-head{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:12px 16px 11px;background:none;border:0;font:inherit;color:inherit;cursor:pointer;transition:background .13s}
+.lc-head:hover{background:#FBFCFE}
+.lc-head:focus-visible{outline:2px solid #9DB2EE;outline-offset:-2px}
+.lc-head-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
+.lc-head-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .lc-badge{font-size:10.5px;font-weight:800;letter-spacing:-.01em;border-radius:999px;padding:3px 9px;border:1px solid transparent;white-space:nowrap}
 .lc-badge.is-go{background:#ECFDF3;color:#067647;border-color:#ABEFC6}
 .lc-badge.is-no{background:var(--urgent-soft);color:var(--urgent);border-color:#FBD5D1}
 .lc-badge.is-cond{background:var(--amber-soft);color:var(--amber);border-color:#FDE9C6}
 .lc-badge.is-open{background:#F2F4F7;color:var(--ink-2);border-color:var(--line)}
-.lc-badenote{font-size:10.6px;font-weight:650;color:var(--sub);letter-spacing:-.01em}
+.lc-badenote{font-size:10.6px;font-weight:650;color:var(--sub);letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lc-cat{margin-left:auto;font-size:10.4px;font-weight:650;color:var(--muted);background:#F7F8FA;border-radius:999px;padding:3px 8px;white-space:nowrap}
-.lc-title{font-size:15.4px;font-weight:780;letter-spacing:-.03em;line-height:1.4;margin-top:9px}
-.lc-lead{margin-top:5px;font-size:12.5px;font-weight:600;color:var(--ink-2);line-height:1.55}
+.lc-title{display:block;font-size:14.9px;font-weight:780;letter-spacing:-.03em;line-height:1.42;color:var(--ink)}
+.lc-head:hover .lc-title{color:var(--accent)}
+.lc-lead{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.1px;font-weight:560;color:var(--sub);line-height:1.5}
+.lc-chev{flex:0 0 auto;margin-top:4px;width:24px;height:24px;display:grid;place-items:center;border-radius:8px;background:#F4F6F9;color:#8B95A5;transition:transform .2s ease,background .15s,color .15s}
+.lc-chev::before{content:"";width:7px;height:7px;border-right:1.7px solid currentColor;border-bottom:1.7px solid currentColor;border-radius:1px;transform:rotate(45deg) translate(-1px,-1px)}
+.lc-head:hover .lc-chev{background:#EBEFF5;color:var(--ink-2)}
+.lc-card.is-open .lc-chev{transform:rotate(180deg);background:var(--accent-soft);color:var(--accent)}
+.lc-card-body{padding:2px 16px 14px;border-top:1px solid var(--line-2);margin-top:1px}
+.lc-card-body[hidden]{display:none}
+.lc-more-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:2px;padding:13px 12px;border:1px dashed #CBD3E0;border-radius:var(--r-lg);background:#fff;font:inherit;font-size:12.6px;font-weight:750;color:var(--ink-2);letter-spacing:-.02em;cursor:pointer;transition:background .13s,border-color .13s,color .13s}
+.lc-more-btn:hover{background:#F7F9FD;border-color:#AEBEE0;color:var(--accent)}
+.lc-more-btn-chev{font-size:11px;color:var(--muted)}
 .lc-sit{margin-top:8px;font-size:11.4px;color:var(--sub);line-height:1.55;background:#FAFBFC;border:1px dashed var(--line);border-radius:9px;padding:7px 10px}
 .lc-sit span{font-weight:800;color:var(--muted);margin-right:5px;font-size:10.2px;letter-spacing:.02em}
 .lc-sec{margin-top:13px;min-width:0}
@@ -1029,12 +1044,6 @@ body.big-text .modal-card{zoom:1.06}
 .lc-basis-d{display:block;margin-top:1px}
 .lc-basis-src{display:block;margin-top:3px;color:var(--muted);font-size:10.4px;line-height:1.5}
 .lc-basis-src a{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
-.lc-more{margin-top:11px;border-top:1px solid var(--line-2);padding-top:9px}
-.lc-more summary{cursor:pointer;font-size:11.5px;font-weight:750;color:var(--ink-2);list-style:none;letter-spacing:-.015em}
-.lc-more summary::-webkit-details-marker{display:none}
-.lc-more summary::before{content:"▸ ";color:var(--muted)}
-.lc-more[open] summary::before{content:"▾ "}
-.lc-more summary:hover{color:var(--accent)}
 .lc-more-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
 .lc-dot{display:flex;flex-direction:column;gap:4px}
 .lc-dot li{position:relative;padding-left:10px;font-size:11.4px;line-height:1.55;color:var(--sub)}
@@ -1095,8 +1104,13 @@ body.big-text .modal-card{zoom:1.06}
   .lc-hero{padding:16px 15px 14px}
   .lc-hero h2{font-size:17px}
   .lc-search input{height:46px;font-size:14px;padding-left:39px}
-  .lc-card{padding:14px 14px 12px}
-  .lc-title{font-size:14.6px}
+  .lc-card{padding:0}
+  .lc-head{padding:12px 13px 11px;gap:8px}
+  .lc-card-body{padding:2px 13px 12px}
+  .lc-title{font-size:14.2px}
+  .lc-lead{font-size:11.8px}
+  .lc-chev{margin-top:1px}
+  .lc-resbar-hint{display:none}
   .lc-cheat-th,.lc-cheat-tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:7px}
   .lc-more-grid{grid-template-columns:1fr;gap:4px}
 }
