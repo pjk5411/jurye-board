@@ -81,6 +81,7 @@
     editingSurvey: null,
     editingCollect: null,
     posterHTML: "",
+    posterSrc: "",
   };
   if (!state.slots.ext) state.slots.ext = {};
   if (!state.slots.links) state.slots.links = {};
@@ -242,9 +243,9 @@
     const n = rows.length;
     const examN = rows.filter((r) => isExamLike(r.k)).length;
     const lvl = n > 11 ? "long" : n > 8 ? "tight" : "ok";
-    const msg = lvl === "ok" ? "A4 1장을 알차게 채워 인쇄됩니다."
-      : lvl === "tight" ? "행이 많아 A4 1장에 맞추려고 글자를 조금 줄입니다(미리보기로 확인하세요)."
-        : "행이 12개를 넘어 A4 2장이 될 수 있습니다 — 행을 줄이거나 유의사항을 짧게 적어 주세요.";
+    const msg = lvl === "ok" ? "A4 1장에 맞춰 글자를 키워 꽉 채워 인쇄합니다."
+      : lvl === "tight" ? "행이 많아 글자를 조금 줄여 A4 1장에 꼭 맞춥니다."
+        : "행이 많아 글자를 작게 해 A4 1장에 맞춥니다 — 글자가 작아 보이면 행을 줄여 주세요.";
     return {
       html: `행 <b>${n}</b>개${type === "exam" ? ` · 시험 교시 <b>${examN}</b>교시` : ""} · ${esc(msg)}`,
       cls: "tt-fit" + (lvl === "long" ? " is-warn" : lvl === "tight" ? " is-tight" : ""),
@@ -642,7 +643,7 @@
 
   function page(inner, footDept, opts) {
     const o = opts || {};
-    const cls = "pg" + (o.fill ? " is-fill" : "") + (o.density ? " is-" + o.density : "");
+    const cls = "pg" + (o.fill ? " is-fill" : "");
     return `<div class="${cls}">
       <div class="pg-head">
         <div class="pg-school">${esc(SCHOOL())}</div>
@@ -656,8 +657,50 @@
     </div>`;
   }
 
-  /* 행이 많으면 글자를 조금 줄여 A4 1장을 지킨다 */
-  function densityOf(n) { return n > 11 ? "dense2" : n > 8 ? "dense1" : ""; }
+  /* A4 1장 자동 맞춤 — 글자·행 여백(--k)을 키워/줄여 277mm 한 장에 꽉 채운다.
+   * 행을 flex로 늘리지 않고, 글자와 여백만 조절하므로 칸 안이 텅 비지 않습니다. */
+  const PG_TARGET_PX = (277 - 1.2) * (96 / 25.4);   /* 190×277mm 인쇄 영역 — 2페이지로 넘어가지 않게 1.2mm 여유 */
+
+  function fitHost() {
+    let host = document.getElementById("pgFitHost");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "pgFitHost";
+      host.setAttribute("aria-hidden", "true");
+      host.style.cssText = "position:fixed;left:-6000px;top:0;width:190mm;pointer-events:none;opacity:0;z-index:-1";
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
+  /** 포스터 HTML을 A4 1장에 맞춰 --k를 계산해 넣은 HTML로 돌려준다 */
+  function fitPoster(html) {
+    if (!html) return html;
+    const host = fitHost();
+    host.innerHTML = html;
+    const pg = host.querySelector(".pg");
+    if (!pg) { host.innerHTML = ""; return html; }
+    const fits = (k) => {
+      pg.style.setProperty("--k", String(Math.round(k * 1000) / 1000));
+      return pg.getBoundingClientRect().height <= PG_TARGET_PX + 0.6;
+    };
+    /* ① 들어가는 가장 큰 계수를 찾고(글자·여백이 함께 커짐) … */
+    let lo = 0.5, hi = 3.3, best = 0;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) { best = mid; lo = mid; } else { hi = mid; }
+    }
+    if (!best) {
+      /* ② 그래도 넘치면(행이 아주 많으면) 계수를 낮춰 가며 한 장에 맞춘다 */
+      for (let k = 0.5; k >= 0.3; k -= 0.04) { if (fits(k)) { best = k; break; } }
+      if (!best) best = 0.3;
+    }
+    pg.style.setProperty("--k", String(Math.round(best * 1000) / 1000));
+    const out = pg.outerHTML;
+    host.innerHTML = "";
+    return out;
+  }
+
   function ttStrip(parts) {
     const list = parts.filter((p) => p && p[1]);
     if (!list.length) return "";
@@ -700,13 +743,13 @@
         ["하교", rows.length ? timeEnd(last.time) : ""],
       ]) : ""}
       ${rows.length ? `<div class="pg-main">
-        <table class="pg-table pg-tt${hasNote ? "" : " pg-big"}">
-          <thead><tr><th class="w-tt">교시</th><th class="w-time">시각</th>${hasNote ? "<th>비고</th>" : ""}</tr></thead>
+        <table class="pg-table pg-tt tt-short${hasNote ? " has-note" : ""}">
+          <thead><tr><th class="w-tt">교시</th><th class="w-time">시각</th>${hasNote ? "<th class=\"w-note\">비고</th>" : ""}</tr></thead>
           <tbody>${bodyRows}</tbody>
         </table>
       </div>` : `<div class="pg-main"><div class="pg-emph">시정 없이 안내 문구만 인쇄합니다.</div></div>`}
-      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}`;
-    return page(inner, footDept, { fill: !!rows.length, density: densityOf(rows.length) });
+      ${d.note ? `<div class="pg-note"><b>안내</b><span class="nt">${esc(d.note)}</span></div>` : ""}`;
+    return page(inner, footDept, { fill: !!rows.length });
   }
 
   /* ② 정기고사 일정·과목표 — 행 단위 타임테이블 + 1~3일차 과목 */
@@ -739,13 +782,13 @@
         ["종료", timeEnd(last.time)],
       ])}
       <div class="pg-main">
-        <table class="pg-table pg-tt">
+        <table class="pg-table pg-tt tt-exam">
           <thead>${head}</thead>
           <tbody>${bodyRows}</tbody>
         </table>
       </div>
-      <div class="pg-note"><b>유의</b> ${esc(d.note || "시험 시작 10분 전까지 입실하고, 교과서·전자기기는 가방에 넣어 둡니다.")}</div>`;
-    return page(inner, footDept, { fill: true, density: densityOf(rows.length) });
+      <div class="pg-note"><b>유의</b><span class="nt">${esc(d.note || "시험 시작 10분 전까지 입실하고, 교과서·전자기기는 가방에 넣어 둡니다.")}</span></div>`;
+    return page(inner, footDept, { fill: true });
   }
 
   /* ③ 교내 행사 당일 운영표 — 행 단위 타임테이블 + 역할·동선 */
@@ -770,7 +813,7 @@
         ["역할", String((d.roles || []).length || "")],
       ])}
       <div class="pg-main">
-        ${rows.length ? `<table class="pg-table pg-tt op-tt">
+        ${rows.length ? `<table class="pg-table pg-tt tt-event">
           <thead><tr><th class="w-tt">구분</th><th class="w-time">시각</th><th>내용 · 비고</th></tr></thead>
           <tbody>${ttBody}</tbody>
         </table>` : ""}
@@ -779,8 +822,8 @@
           <tbody>${roleRows}</tbody>
         </table>` : ""}
       </div>
-      ${d.note ? `<div class="pg-note"><b>안내</b> ${esc(d.note)}</div>` : ""}`;
-    return page(inner, footDept, { fill: true, density: densityOf(rows.length + (d.roles || []).length) });
+      ${d.note ? `<div class="pg-note"><b>안내</b><span class="nt">${esc(d.note)}</span></div>` : ""}`;
+    return page(inner, footDept, { fill: true });
   }
 
   /* ④ 일반 공지 1장 포스터 */
@@ -791,7 +834,7 @@
       <h1 class="pg-title">${esc(n.title)}</h1>
       <div class="pg-sub">${esc(mdw(n.date))}${n.dept && String(n.author || "").indexOf(n.dept) < 0 ? " · " + esc(n.dept) : ""}${n.author ? " · " + esc(n.author) : ""}</div>
       <div class="pg-body">${paras}</div>
-      <div class="pg-line">자세한 내용은 교무실(${esc(n.dept || "교무기획부")})로 문의해 주세요.</div>`;
+      <div class="pg-note is-line"><b>문의</b><span class="nt">자세한 내용은 교무실(${esc(n.dept || "교무기획부")})로 문의해 주세요.</span></div>`;
     return page(inner, footDept || n.dept || "교무기획부");
   }
 
@@ -816,13 +859,25 @@
 
   function openPoster(html, opts) {
     if (!html) { toast("인쇄할 내용이 없습니다."); return; }
-    state.posterHTML = html;
+    state.posterSrc = html;
+    state.posterHTML = fitPoster(html);
     $("#posterTitle").textContent = (opts && opts.title) || "🖨️ A4 1장 인쇄 미리보기";
     $("#posterHint").textContent = (opts && opts.hint) || "웹 UI 없이 A4 한 장으로만 인쇄됩니다.";
     const prev = $("#posterPreview");
-    prev.innerHTML = html;
+    prev.innerHTML = state.posterHTML;
     $("#modalPoster").hidden = false;
     fitPreview();
+    /* 웹폰트가 준비된 뒤 높이가 조금 달라지므로 한 번 더 A4 1장에 맞춘다 */
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (state.posterSrc !== html) return;
+        const fitted = fitPoster(html);
+        if (fitted === state.posterHTML) return;
+        state.posterHTML = fitted;
+        prev.innerHTML = fitted;
+        fitPreview();
+      }).catch(() => {});
+    }
   }
 
   function fitPreview() {
@@ -843,7 +898,7 @@
     const area = $("#printArea");
     if (!area || !state.posterHTML) return;
     area.className = "print-area poster";
-    area.innerHTML = state.posterHTML;
+    area.innerHTML = fitPoster(state.posterHTML);
     document.body.classList.add("poster-mode");
     const clear = () => document.body.classList.remove("poster-mode");
     window.removeEventListener("afterprint", clear);
@@ -872,8 +927,8 @@
         <thead><tr><th class="w-role">복무</th><th class="w-line">결재라인</th><th>사유(예시)</th><th>유의사항</th></tr></thead>
         <tbody>${LEAVE_ROWS.map((r) => `<tr><td class="tt-n">${esc(r[0])}</td><td class="small">${esc(r[1])}</td><td class="small">${esc(r[2])}</td><td class="small">${esc(r[3])}</td></tr>`).join("")}</tbody>
       </table>
-      <div class="pg-note"><b>공통 절차</b> ① 나이스 → 복무 → 해당 복무 신청 ② 결재선은 위 표대로 ③ 사유는 “무엇 때문에”가 보이게 ④ 결재 완료 후 <b>승인 상태</b>를 꼭 확인</div>
-      <div class="pg-note warn">※ 결재 단계·증빙 요건은 학교·교육청 복무 지침에 따라 달라질 수 있습니다. 최종 확인은 교무기획부 복무 담당에게 문의해 주세요.</div>
+      <div class="pg-note"><b>공통 절차</b><span class="nt">① 나이스 → 복무 → 해당 복무 신청 ② 결재선은 위 표대로 ③ 사유는 “무엇 때문에”가 보이게 ④ 결재 완료 후 <b>승인 상태</b>를 꼭 확인</span></div>
+      <div class="pg-note warn"><b>참고</b><span class="nt">※ 결재 단계·증빙 요건은 학교·교육청 복무 지침에 따라 달라질 수 있습니다. 최종 확인은 교무기획부 복무 담당에게 문의해 주세요.</span></div>
       <div class="pg-line">교무기획부 · 내선(       )</div>`;
     return page(inner, footDept);
   }
@@ -904,7 +959,7 @@
           return `<tr><td class="tt-n">${esc(r[0])}</td><td class="small">${esc(r[1])}</td><td class="small">${esc(r[2])}</td><td class="tt-t">${v ? esc(v) : "—"}</td></tr>`;
         }).join("")}</tbody>
       </table>
-      <div class="pg-note"><b>배치도 원본</b> · 내부 구글 드라이브 링크로만 공유합니다. ${state.slots.links && state.slots.links.drawing ? "대시보드 [서식함]에서 열 수 있습니다." : "(링크는 교무부장이 서식함에서 등록)"}</div>
+      <div class="pg-note"><b>배치도 원본</b><span class="nt">내부 구글 드라이브 링크로만 공유합니다. ${state.slots.links && state.slots.links.drawing ? "대시보드 [서식함]에서 열 수 있습니다." : "(링크는 교무부장이 서식함에서 등록)"}</span></div>
       <div class="pg-line">교무기획부 · 내선(       )</div>`;
     return page(inner, footDept);
   }

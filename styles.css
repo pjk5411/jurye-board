@@ -751,59 +751,62 @@ table.sheet .chk-row td{background:#FCFCFD}
 .poster-scroll{overflow:auto;background:#E9ECF1;border-radius:12px;padding:10px;height:min(70vh,740px)}
 .poster-scaler{position:relative;width:100%;overflow:hidden}
 .poster-preview{position:absolute;top:0;left:0;width:190mm;min-height:277mm;background:#fff;box-shadow:0 6px 22px rgba(16,24,40,.18);transform-origin:top left;padding:0}
+/* A4 맞춤 측정용(화면 밖) — min-height를 풀고 '내용 높이'만 잰다 */
+#pgFitHost .pg{min-height:0 !important;box-shadow:none}
 
-/* A4 1장 = 190mm × 277mm (@page margin 10mm) — 화면 미리보기와 인쇄가 같은 mm 단위를 씁니다 */
+/* A4 1장 = 190mm × 277mm (@page margin 10mm) — 화면 미리보기와 인쇄가 같은 mm 단위를 씁니다
+   --k : 글자·행 여백 자동 맞춤 계수. 포스터를 만들 때 JS(fitPoster)가 A4 1장에 꽉 차는 값을 계산해 넣습니다.
+         글자는 계수에 맞춰 커지되 상한(min)이 있어 행이 홀로 늘어나 텅 비는 일이 없습니다. */
 .pg{
   font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;
   color:#0F172A;font-size:11pt;line-height:1.42;background:#fff;
   width:190mm;min-height:277mm;display:flex;flex-direction:column;box-sizing:border-box;
   -webkit-print-color-adjust:exact;print-color-adjust:exact;
+  --k:1;
 }
 .pg *{box-sizing:border-box}
-.pg-head{flex:0 0 auto;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:2.6pt solid #101828;padding-bottom:2.4mm}
-.pg-school{font-size:15pt;font-weight:800;letter-spacing:-.5pt}
-.pg-year{font-size:10pt;font-weight:700;color:#475467}
+.pg-head{flex:0 0 auto;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:2.8pt solid #101828;padding-bottom:2.6mm}
+.pg-school{font-size:calc(16pt * min(var(--k),1.12));font-weight:800;letter-spacing:-.5pt}
+.pg-year{font-size:calc(11pt * min(var(--k),1.12));font-weight:700;color:#475467}
 .pg-bodywrap{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
-.pg-title{font-size:26pt;font-weight:800;letter-spacing:-1.3pt;line-height:1.13;margin:5mm 0 1.6mm}
-.pg-h2{font-size:13pt;font-weight:800;margin:3.4mm 0 1.4mm;letter-spacing:-.4pt}
-.pg-cat{align-self:flex-start;display:inline-block;font-size:10pt;font-weight:800;color:#fff;background:#101828;border-radius:3mm;padding:1mm 3.4mm;margin-top:5mm}
-.pg-sub{font-size:11.5pt;color:#344054;margin:0 0 3.2mm;font-weight:650}
-.pg-body{margin:3mm 0 0;font-size:13.5pt;line-height:1.75}
+.pg-title{font-size:calc(26pt * min(var(--k),1.1));font-weight:800;letter-spacing:-1.2pt;line-height:1.14;margin:4.6mm 0 1.6mm}
+.pg-h2{font-size:calc(13pt * min(var(--k),1.25));font-weight:800;margin:3.4mm 0 1.4mm;letter-spacing:-.4pt}
+.pg-cat{align-self:flex-start;display:inline-block;font-size:calc(10pt * min(var(--k),1.2));font-weight:800;color:#fff;background:#101828;border-radius:3mm;padding:1mm 3.4mm;margin-top:5mm}
+.pg-sub{font-size:calc(12pt * min(var(--k),1.2));color:#344054;margin:0 0 3mm;font-weight:650}
+.pg-body{flex:1 1 auto;margin:3mm 0 0;font-size:calc(13.5pt * min(var(--k),1.45));line-height:1.72}
 .pg-body p{margin:0 0 3mm;word-break:keep-all}
-/* 상단 요약 배지 */
+/* 상단 요약 배지 — 네 칸 모두 같은 테두리·같은 톤 */
 .pg-strip{flex:0 0 auto;display:flex;gap:2.6mm;margin:0 0 3.2mm}
-.pg-strip span{flex:1;min-width:0;border:1pt solid #D3D8E2;border-radius:2.4mm;padding:2.4mm 1.6mm;text-align:center;background:#F7F9FC;display:flex;flex-direction:column;gap:.6mm}
-.pg-strip span i{font-style:normal;font-size:9pt;font-weight:750;color:#5A6474;letter-spacing:.02em}
-.pg-strip span b{font-size:15pt;font-weight:800;letter-spacing:-.7pt;color:#101828;white-space:nowrap}
-.pg-strip span:nth-child(4){border-color:#101828;background:#EDF2FF}
-/* 본문 표가 남는 세로를 채움 */
-.pg-main{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;gap:2.5mm}
-.pg-main>.pg-table{flex:1 1 auto}
-/* 두 표를 같이 놓을 때는 일정표가 남는 자리를 가져간다 */
-.pg-main>.pg-roles{flex:0 0 auto}
-.pg-table.pg-big td{font-size:15pt}
-.pg-table.pg-big td.tt-t{font-size:18pt;letter-spacing:0}
-.pg-table.pg-big td.tt-n{font-size:15pt}
-.pg-table.pg-big th{font-size:11pt}
-.pg-table.pg-big .w-tt{width:34%}
-.pg-table.pg-big .w-time{width:66%}
+.pg-strip span{flex:1 1 0;min-width:0;border:1pt solid #D3D8E2;border-radius:2.4mm;padding:calc(2.4mm * min(var(--k),1.3)) 1.8mm;text-align:center;background:#F7F9FC;display:flex;flex-direction:column;justify-content:center;gap:.8mm}
+.pg-strip span i{font-style:normal;font-size:calc(10.5pt * min(var(--k),1.2));font-weight:750;color:#5A6474;letter-spacing:.02em}
+.pg-strip span b{font-size:calc(16pt * min(var(--k),1.15));font-weight:800;letter-spacing:-.6pt;color:#101828;white-space:nowrap}
+/* 본문 표 — 행은 내용에 맞는 자연 높이. 남는 세로는 아래 안내 카드가 받습니다 */
+.pg-main{flex:0 0 auto;display:flex;flex-direction:column;min-height:0;gap:2.6mm}
+.pg-main>.pg-table,.pg-main>.pg-roles{flex:0 0 auto}
 .pg-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0}
-.pg-table th,.pg-table td{border:.7pt solid #6E7686;padding:2mm 2.4mm;font-size:10.6pt;text-align:left;vertical-align:middle}
-.pg-table th{background:#E7EAF0;font-weight:800;font-size:10pt;text-align:center;letter-spacing:.01em}
-.pg-table td.tt-n{font-weight:800;text-align:center;background:#F3F5F9;white-space:normal;word-break:keep-all;line-height:1.22;font-size:12pt}
-.pg-table td.tt-t{font-weight:750;font-size:13pt;text-align:center;white-space:nowrap;letter-spacing:-.2pt;font-variant-numeric:tabular-nums}
-.pg-table td.subj{text-align:center;font-size:15pt;font-weight:800;letter-spacing:-.4pt}
-.pg-table td.rspan{font-size:10.6pt;color:#344054;line-height:1.35}
-.pg-table td.rspan.note{font-size:9.8pt;color:#475467}
-.pg-table td.small{font-size:9.4pt;line-height:1.4}
-.pg-table .w-role{width:20%}
-.pg-table .w-who{width:22%}
+.pg-table th,.pg-table td{border:.8pt solid #6E7686;padding:calc(2.3mm * var(--k)) 2.8mm;font-size:calc(13pt * min(var(--k),1.45));text-align:left;vertical-align:middle;line-height:1.34}
+.pg-table th{background:#E7EAF0;font-weight:800;font-size:calc(12pt * min(var(--k),1.3));text-align:center;letter-spacing:.01em}
+.pg-table td.tt-n{font-weight:800;text-align:center;background:#F3F5F9;white-space:normal;word-break:keep-all;line-height:1.24;font-size:calc(14.5pt * min(var(--k),1.45))}
+.pg-table td.tt-t{font-weight:750;font-size:calc(15pt * min(var(--k),1.08));text-align:center;white-space:nowrap;letter-spacing:-.2pt;font-variant-numeric:tabular-nums;padding-left:1.6mm;padding-right:1.6mm}
+.pg-table td.subj{text-align:center;font-size:calc(16pt * min(var(--k),1.2));font-weight:800;letter-spacing:-.4pt}
+.pg-table td.rspan{font-size:calc(12pt * min(var(--k),1.35));color:#344054;line-height:1.36}
+.pg-table td.rspan.note{font-size:calc(11.5pt * min(var(--k),1.3));color:#475467}
+.pg-table td.small{font-size:calc(11pt * min(var(--k),1.3));line-height:1.42}
+/* 열 너비 — 구분/시각이 좁아 글자가 답답하게 꺾이지 않도록 비율로 잡습니다 */
+.pg-table .w-role{width:22%}
+.pg-table .w-who{width:26%}
 .pg-table .w-line{width:24%}
-.pg-table .w-ext{width:12%}
-.pg-table .w-time{width:32mm}
-.pg-table .w-tt{width:33mm}
+.pg-table .w-ext{width:13%}
 .pg-table .w-kind{width:26%}
 .pg-table .w-hours{width:34%}
+.pg-table.tt-short .w-tt{width:35%}
+.pg-table.tt-short .w-time{width:65%}
+.pg-table.tt-short.has-note .w-tt{width:29%}
+.pg-table.tt-short.has-note .w-time{width:35%}
+.pg-table.tt-exam .w-tt{width:26%}
+.pg-table.tt-exam .w-time{width:24%}
+.pg-table.tt-event .w-tt{width:25%}
+.pg-table.tt-event .w-time{width:26%}
 /* 행 색조 — 입실·OMR·휴식·프로그램을 시험 교시와 한눈에 구분 */
 .pg-table tr.k-ready td{background:#EAF1FF}
 .pg-table tr.k-ready td.tt-n{background:#DCE7FF}
@@ -813,26 +816,15 @@ table.sheet .chk-row td{background:#FCFCFD}
 .pg-table tr.k-etc td{background:#F5F6F8}
 .pg-emph{margin:4mm 0;padding:5mm;border:1.2pt solid #101828;border-radius:2mm;text-align:center;font-size:13pt;background:#F6F7FA}
 .pg-emph b{font-size:17pt;letter-spacing:-.6pt}
-/* 유의사항 — 굵은 콜아웃 카드 */
-.pg-note{flex:0 0 auto;border-left:4.5pt solid #2F5FE0;background:#EEF3FF;padding:3.2mm 3.8mm;font-size:11pt;line-height:1.5;margin:3mm 0 0;color:#182230;border-radius:0 2.4mm 2.4mm 0;font-weight:600}
-.pg-note b{color:#1F49C7;font-weight:850;margin-right:1.6mm}
+/* 하단 안내·유의 카드 — 크게, 남는 세로는 이 카드가 자연스럽게 받습니다 */
+.pg-note{flex:1 1 auto;min-height:24mm;display:flex;align-items:center;gap:2.6mm;border-left:5pt solid #2F5FE0;background:#EEF3FF;padding:calc(3.4mm * min(var(--k),1.25)) 4.6mm;font-size:calc(14pt * min(var(--k),1.55));line-height:1.5;margin:3mm 0 0;color:#182230;border-radius:0 2.6mm 2.6mm 0;font-weight:600}
+.pg-note b{color:#1F49C7;font-weight:850;margin:0;white-space:nowrap;font-size:calc(15pt * min(var(--k),1.4))}
+.pg-note .nt{flex:1 1 auto;min-width:0;word-break:keep-all}
+.pg-note.is-line{flex:0 0 auto}
 .pg-note.warn{border-left-color:#C2410C;background:#FFF6EF;color:#7A2E0E}
 .pg-note.warn b{color:#C2410C}
-.pg-line{margin:2.6mm 0 0;font-size:9.6pt;color:#475467}
-.pg-foot{flex:0 0 auto;margin-top:3mm;padding-top:2.2mm;border-top:.7pt solid #98A2B3;display:flex;justify-content:space-between;font-size:8.6pt;color:#475467;letter-spacing:.01em}
-/* 행이 많을 때 — A4 1장을 지키도록 단계적으로 줄임 */
-.pg.is-dense1 .pg-table th,.pg.is-dense1 .pg-table td{padding:1.5mm 2mm;font-size:10pt}
-.pg.is-dense1 .pg-table td.subj{font-size:13.5pt}
-.pg.is-dense1 .pg-table td.tt-t{font-size:11.5pt}
-.pg.is-dense1 .pg-title{font-size:23pt}
-.pg.is-dense1 .pg-strip span b{font-size:13.5pt}
-.pg.is-dense2 .pg-table th,.pg.is-dense2 .pg-table td{padding:1.1mm 1.8mm;font-size:9.4pt}
-.pg.is-dense2 .pg-table td.subj{font-size:12.5pt}
-.pg.is-dense2 .pg-table td.tt-t{font-size:10.8pt}
-.pg.is-dense2 .pg-table td.tt-n{font-size:11pt}
-.pg.is-dense2 .pg-title{font-size:21pt}
-.pg.is-dense2 .pg-strip span b{font-size:12.5pt}
-.pg.is-dense2 .pg-note{font-size:10pt;padding:2.4mm 3mm}
+.pg-line{margin:2.6mm 0 0;font-size:calc(11pt * min(var(--k),1.25));color:#475467}
+.pg-foot{flex:0 0 auto;margin-top:auto;padding-top:2.4mm;border-top:.8pt solid #98A2B3;display:flex;justify-content:space-between;font-size:calc(10.5pt * min(var(--k),1.15));font-weight:600;color:#475467;letter-spacing:.01em}
 
 /* ───────── 인쇄 ───────── */
 .print-area{display:none}
@@ -840,16 +832,18 @@ table.sheet .chk-row td{background:#FCFCFD}
   body{background:#fff}
   .topbar,.approval,.page,.modal,.toast{display:none !important}
   body.big-text #app{zoom:1 !important}
-  .print-area{display:block !important;font-size:12px;color:#000;line-height:1.38}
-  .print-area h1{font-size:21px;margin:0 0 3px}
-  .print-area .p-sub{font-size:11px;color:#333;margin:0 0 7px}
-  .print-area table{width:100%;border-collapse:collapse;margin-bottom:6px}
-  .print-area th,.print-area td{border:1px solid #777;padding:4px 6px;vertical-align:top;font-size:12.6px;line-height:1.4}
-  .print-area th{background:#EEEFF6;text-align:left;font-size:12px}
-  .print-area .p-dept{font-weight:700}
-  .print-area tr{page-break-inside:avoid}
-  .print-area .p-sign{margin-top:8px;font-size:11px;color:#222}
-  .print-area .p-box{border:1px solid #777;padding:8px 9px;margin-top:6px;min-height:64px}
+  /* 일반 인쇄물(시간표·요약) — A4 포스터(:not(.poster))에는 적용하지 않습니다.
+     포스터는 미리보기와 인쇄가 같은 스타일이어야 하므로 여기서 덮어쓰지 않습니다. */
+  .print-area:not(.poster){display:block !important;font-size:12px;color:#000;line-height:1.38}
+  .print-area:not(.poster) h1{font-size:21px;margin:0 0 3px}
+  .print-area:not(.poster) .p-sub{font-size:11px;color:#333;margin:0 0 7px}
+  .print-area:not(.poster) table{width:100%;border-collapse:collapse;margin-bottom:6px}
+  .print-area:not(.poster) th,.print-area:not(.poster) td{border:1px solid #777;padding:4px 6px;vertical-align:top;font-size:12.6px;line-height:1.4}
+  .print-area:not(.poster) th{background:#EEEFF6;text-align:left;font-size:12px}
+  .print-area:not(.poster) .p-dept{font-weight:700}
+  .print-area:not(.poster) tr{page-break-inside:avoid}
+  .print-area:not(.poster) .p-sign{margin-top:8px;font-size:11px;color:#222}
+  .print-area:not(.poster) .p-box{border:1px solid #777;padding:8px 9px;margin-top:6px;min-height:64px}
   @page{size:A4;margin:10mm}
 }
 @media print{
