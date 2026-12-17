@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#F7F8FA">
 <title>신학기 교무 오픈 패키지 — 주례중</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23101828'/%3E%3Ctext x='50' y='72' font-size='60' font-family='sans-serif' font-weight='700' fill='%23fff' text-anchor='middle'%3E%EC%A3%BC%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="openpkg.css?v=20261217a">
+<link rel="stylesheet" href="openpkg.css?v=20261217b">
 </head>
 <body data-access="locked">
 
@@ -46,7 +46,7 @@
     <span>분장표 · 워크숍 자료 · 학사일정을 한 순서로</span>
   </div>
   <div class="ops-prog">
-    <div class="lb"><span>진행</span><span><b id="pgN">0</b> / 8</span></div>
+    <div class="lb"><span>진행</span><span><b id="pgN">0</b> / <b id="pgTotal">8</b></span></div>
     <div class="bar"><i id="pgBar"></i></div>
   </div>
   <div class="ops-dday">
@@ -138,6 +138,14 @@
               <button class="btn btn--primary" id="btnWsHwpx" type="button">hwpx 내려받기</button>
               <button class="btn" id="btnWsToc" type="button">목차 미리보기</button>
             </div>
+            <div class="tpl-bar" id="tplBar">
+              <span class="tpl-name" id="tplName">학교 원본 틀 · 2026 워크숍 양식</span>
+              <div class="tpl-btns">
+                <button class="btn btn--sm" id="btnTplUp" type="button">내 학교 양식(.hwpx) 올리기</button>
+                <button class="btn btn--sm" id="btnTplReset" type="button" hidden>기본 양식으로 되돌리기</button>
+                <input type="file" id="tplFile" accept=".hwpx,application/hwp+zip" hidden>
+              </div>
+            </div>
           </div>
         </article>
 
@@ -189,6 +197,10 @@
         <div class="chk-head">
           <h2>준비 순서</h2>
           <span class="hint">끝난 일은 흐리게, 지금 할 일만 진하게 · 누르면 체크됩니다</span>
+          <div class="chk-tools">
+            <button class="btn btn--sm btn--primary" id="btnChkAdd" type="button">＋ 할 일 추가</button>
+            <button class="btn btn--sm" id="btnChkReset" type="button">기본 8단계로 되돌리기</button>
+          </div>
         </div>
         <ol class="tl" id="chkList"></ol>
       </section>
@@ -264,8 +276,8 @@
 
 </div><!-- /app -->
 
-<script src="hwpx-base.js?v=20261217a"></script>
-<script src="openpkg-hwpx.js?v=20261217a"></script>
-<script src="openpkg.js?v=20261217a"></script>
+<script src="hwpx-base.js?v=20261217b"></script>
+<script src="openpkg-hwpx.js?v=20261217b"></script>
+<script src="openpkg.js?v=20261217b"></script>
 </body>
 </html>

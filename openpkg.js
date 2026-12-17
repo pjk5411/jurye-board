@@ -10,6 +10,7 @@
 
   const KEY = "jurye.openpkg.v1";
   const CHK = "jurye.openpkg.check.v1";
+  const CHK_ITEMS = "jurye.openpkg.check.items.v1";
   const BOARD_KEY = "jurye.custom.v1";
 
   const $ = (s, r = document) => r.querySelector(s);
@@ -102,7 +103,7 @@
 
   /* ── 체크리스트 8단계 (시안 C) ── */
   const STEPS = [
-    { id: "s1", title: "2026 자료부터 모으기", tag: "", tagc: "", desc: "분장표 · 워크숍 hwp · 학사일징 · 노션/드라이브에서 한곳으로", date: "12.15 ~ 12.17" },
+    { id: "s1", title: "2026 자료부터 모으기", tag: "", tagc: "", desc: "분장표 · 워크숍 hwp · 학사일정 · 노션/드라이브에서 한곳으로", date: "12.15 ~ 12.17" },
     { id: "s2", title: "2026 분장표로 틀 만들기", tag: "분장표", tagc: "tagx--doc", desc: "부서 7 · 업무 28 불러옴 · 이름 칸은 비움", date: "1.11 ~ 1.15" },
     { id: "s3", title: "담당 · 담임 채우기", tag: "분장표", tagc: "tagx--doc", desc: "빈 칸을 채우고 담임○ 표시 · 교감·교장 조정분은 나중에 한 번에", date: "1.25 ~ 1.29" },
     { id: "s4", title: "비전자 문서 이관 준비", tag: "", tagc: "", desc: "2.2 ~ 2.5 실행 · 교무부 문서부터", date: "1월 말" },
@@ -122,10 +123,18 @@
   data.workshop = Object.assign({ start: "2027-02-09", end: "2027-02-11", place: "본관 강당" }, data.workshop || {});
 
   let checks = load(CHK, {});
+  if (!checks || typeof checks !== "object" || Array.isArray(checks)) checks = {};
+  let customSteps = load(CHK_ITEMS, []);
+  if (!Array.isArray(customSteps)) customSteps = [];
+  let editingStep = null; /* 추가/수정 중인 사용자 할 일 id, "new" */
+  let boardMonth = null;   /* 12개월 보드에서 고른 달(3~2), null = 전체 */
+  let customTplInfo = null;
   let ptab = "dept";
   let view = "work";
   let openDept = 0;
   let saveTimer = null;
+
+  const allSteps = () => STEPS.concat(customSteps.map((s) => Object.assign({ custom: true, tag: "", tagc: "" }, s)));
 
   /* ── 파생 값 ─────────────────────────────────────── */
   const rowsAll = () => data.depts.reduce((a, d) => a.concat(d.rows || []), []);
@@ -280,19 +289,26 @@
     $("#wsFmt").textContent = `hwp · 약 ${secs.length ? secs[secs.length - 1].page : 8}쪽`;
     $("#stWs").innerHTML = `<b>목차 ${secs.length}장</b> 분장표와 같은 이름으로 · ${fullDate(data.workshop.start)} 배부`;
 
-    /* ③ 학사일정 */
+    /* ③ 학사일정 — 12개월 보드에서 달을 눌러 걸러 봅니다 */
     const months = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2];
     const byMon = {};
     data.schedule.forEach((e) => { const d = parseISO(e.date); if (d) (byMon[d.getMonth() + 1] = byMon[d.getMonth() + 1] || []).push(e); });
-    $("#calCap").textContent = `${data.year}. 3 ~ ${data.year + 1}. 2 · ${data.schedule.length}건`;
-    $("#pvCal").innerHTML = months.map((m) => {
-      const n = (byMon[m] || []).length;
-      return `<span class="${n ? "hi" : ""}" title="${m}월 ${n}건">${m}<i style="display:${n ? "block" : "none"}"></i></span>`;
-    }).join("");
-    const up = data.schedule.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, 7);
-    $("#pvEv").innerHTML = up.length
-      ? up.map((e) => `<div><b>${md(e.date)}</b>${esc(e.title)}</div>`).join("")
-      : `<div class="empty">일정이 없습니다. 좌측 [일정] 탭에서 추가하세요.</div>`;
+    if (boardMonth != null && !byMon[boardMonth]) { /* 일정 없어도 선택은 유지(추가 버튼 안내) */ }
+    $("#calCap").textContent = `${data.year}. 3 ~ ${data.year + 1}. 2 · ${data.schedule.length}건` + (boardMonth != null ? ` · ${boardMonth}월 ${(byMon[boardMonth] || []).length}건` : " · 전체");
+    $("#pvCal").innerHTML =
+      `<button type="button" class="m cal-all${boardMonth == null ? " is-sel" : ""}" data-month="" aria-pressed="${boardMonth == null}" title="전체 일정 보기">전체</button>` +
+      months.map((m) => {
+        const n = (byMon[m] || []).length;
+        const sel = boardMonth === m;
+        return `<button type="button" class="m${n ? " hi" : ""}${sel ? " is-sel" : ""}" data-month="${m}" aria-pressed="${sel}" aria-label="${m}월 ${n}건 보기" title="${m}월 ${n}건">${m}<i style="display:${n ? "block" : "none"}"></i></button>`;
+      }).join("");
+    const sorted = data.schedule.map((e, i) => ({ e, i })).sort((a, b) => String(a.e.date).localeCompare(String(b.e.date)));
+    const list = boardMonth == null ? sorted : sorted.filter((x) => { const d = parseISO(x.e.date); return d && d.getMonth() + 1 === boardMonth; });
+    const addLb = boardMonth == null ? "＋ 일정 추가" : `＋ 이 달(${boardMonth}월) 일정 추가`;
+    $("#pvEv").innerHTML = (list.length
+      ? list.map((x) => `<button type="button" class="ev" data-ev="${x.i}" title="누르면 왼쪽 [일정] 탭의 이 항목으로 이동합니다"><b>${md(x.e.date)}</b><span>${esc(x.e.title || "(제목 없음)")}</span></button>`).join("")
+      : `<div class="empty">${boardMonth == null ? "일정이 없습니다. 좌측 [일정] 탭에서 추가하세요." : `${boardMonth}월에 등록된 일정이 없습니다.`}</div>`) +
+      `<button type="button" class="ev-add" data-addmonth="${boardMonth == null ? "" : boardMonth}">${esc(addLb)}</button>`;
     $("#stCal").innerHTML = `<b>행사 ${data.schedule.length}건</b> 보드 학사일정에 그대로 얹힙니다`;
 
     renderStrip();
@@ -334,25 +350,118 @@
     $("#oNext").innerHTML = nxt.map((s, i) => `<div><b>${i + 1}</b><span>${esc(s)}</span></div>`).join("");
   }
 
-  /* ── 화면: 체크리스트 ───────────────────────────── */
+  /* ── 화면: 체크리스트 (기본 8단계 + 내가 추가한 할 일) ── */
+  function checkEditForm(step) {
+    const v = step || { title: "", desc: "", date: "" };
+    return `<div class="chk-edit" data-editid="${step ? esc(step.id) : "new"}">
+      <label>제목 <input type="text" name="ctitle" value="${esc(v.title)}" maxlength="60" placeholder="예: 신입생 반 편성표 마감"></label>
+      <label>메모 <input type="text" name="cdesc" value="${esc(v.desc || "")}" maxlength="140" placeholder="선택 · 자세한 내용"></label>
+      <label>시기 <input type="text" name="cdate" value="${esc(v.date || "")}" maxlength="30" placeholder="예: 1.18 ~ 1.22"></label>
+      <div class="chk-edit-btns">
+        <button type="button" class="btn btn--sm btn--primary" data-csave>${step ? "수정 저장" : "추가"}</button>
+        <button type="button" class="btn btn--sm" data-ccancel>취소</button>
+      </div>
+    </div>`;
+  }
+
   function renderCheck() {
-    const done = STEPS.filter((s) => checks[s.id]).length;
+    const all = allSteps();
+    const done = all.filter((s) => checks[s.id]).length;
     $("#pgN").textContent = done;
-    $("#pgBar").style.width = Math.round((done / STEPS.length) * 100) + "%";
-    const firstUndone = STEPS.find((s) => !checks[s.id]);
-    $("#chkList").innerHTML = STEPS.map((s, i) => {
+    const pt = $("#pgTotal"); if (pt) pt.textContent = all.length;
+    $("#pgBar").style.width = Math.round((done / Math.max(1, all.length)) * 100) + "%";
+    const firstUndone = all.find((s) => !checks[s.id]);
+    const rows = all.map((s, i) => {
+      if (editingStep === s.id) return `<li class="tl-row"><div class="chk-edit-wrap">${checkEditForm(s)}</div></li>`;
       const isDone = !!checks[s.id];
       const isNow = !isDone && firstUndone && firstUndone.id === s.id;
-      return `<li><button class="tl-item${isDone ? " is-done" : isNow ? " is-now" : ""}" type="button"
-        data-step="${s.id}" aria-pressed="${isDone}">
+      const btn = `<button class="tl-item${isDone ? " is-done" : isNow ? " is-now" : ""}" type="button" data-step="${esc(s.id)}" aria-pressed="${isDone}">
         <span class="tl-dot">${isDone ? "✓" : i + 1}</span>
         <span class="tl-t">
-          <span class="r1"><b>${esc(s.title)}</b>${s.tag ? `<span class="tagx ${s.tagc}">${esc(s.tag)}</span>` : ""}${isNow ? `<span class="tagx">지금</span>` : ""}</span>
-          <span class="s">${esc(s.desc)}</span>
+          <span class="r1"><b>${esc(s.title)}</b>${s.tag ? `<span class="tagx ${esc(s.tagc || "")}">${esc(s.tag)}</span>` : ""}${s.custom ? `<span class="tagx tagx--my">내가 추가</span>` : ""}${isNow ? `<span class="tagx">지금</span>` : ""}</span>
+          <span class="s">${esc(s.desc || "")}</span>
         </span>
-        <span class="tl-date">${esc(s.date)}</span>
-      </button></li>`;
+        <span class="tl-date">${esc(s.date || "")}</span>
+      </button>`;
+      if (!s.custom) return `<li class="tl-row">${btn}</li>`;
+      return `<li class="tl-row tl-row--custom">${btn}<span class="tl-ctl">
+        <button type="button" class="ctlbtn" data-cedit="${esc(s.id)}" title="수정" aria-label="수정">✎</button>
+        <button type="button" class="ctlbtn ctlbtn--del" data-cdel="${esc(s.id)}" title="삭제" aria-label="삭제">✕</button>
+      </span></li>`;
     }).join("");
+    const addForm = editingStep === "new" ? `<li class="tl-row"><div class="chk-edit-wrap">${checkEditForm(null)}</div></li>` : "";
+    $("#chkList").innerHTML = rows + addForm;
+    if (editingStep) {
+      const inp = $("#chkList .chk-edit input[name=ctitle]");
+      if (inp) { try { inp.focus(); } catch (e) { /* noop */ } }
+    }
+  }
+
+  function saveCustomStepFromForm() {
+    const box = $("#chkList .chk-edit");
+    if (!box) return;
+    const ti = box.querySelector("input[name=ctitle]");
+    const title = ti ? ti.value.trim() : "";
+    if (!title) { toast("제목을 적어 주세요."); if (ti) ti.focus(); return; }
+    const desc = (box.querySelector("input[name=cdesc]") || {}).value || "";
+    const date = (box.querySelector("input[name=cdate]") || {}).value || "";
+    const id = box.dataset.editid;
+    if (id === "new") {
+      customSteps.push({ id: "c" + Date.now().toString(36) + Math.floor(Math.random() * 1000), title, desc: desc.trim(), date: date.trim() });
+    } else {
+      const it = customSteps.find((x) => x.id === id);
+      if (it) { it.title = title; it.desc = desc.trim(); it.date = date.trim(); }
+    }
+    editingStep = null;
+    save(CHK_ITEMS, customSteps);
+    renderCheck();
+    toast(id === "new" ? "할 일을 추가했습니다. 이 브라우저에만 저장됩니다." : "할 일을 수정했습니다.");
+  }
+
+  function switchView(v) {
+    view = v;
+    $$(".ops-tab").forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("is-on", on); b.setAttribute("aria-selected", String(on)); });
+    $("#viewWork").classList.toggle("is-on", v === "work");
+    $("#viewCheck").classList.toggle("is-on", v === "check");
+    if (v === "check") renderCheck();
+    try { window.scrollTo({ top: 0, behavior: "instant" }); } catch (e) { window.scrollTo(0, 0); }
+  }
+
+  /* ── 12개월 보드 → 왼쪽 [일정] 탭 연결 ───────────── */
+  function setPanelTab(name) {
+    ptab = name;
+    $$(".ptab").forEach((x) => { const on = x.dataset.ptab === ptab; x.classList.toggle("is-on", on); x.setAttribute("aria-selected", String(on)); });
+    renderPanel();
+  }
+
+  function focusSchedule(i) {
+    if (!data.schedule[i]) return;
+    switchView("work");
+    setPanelTab("sched");
+    setTimeout(() => {
+      const el = $(`#panelBody [data-sch="${i}"][data-f="title"]`);
+      if (!el) return;
+      try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { try { el.scrollIntoView(); } catch (e2) { /* noop */ } }
+      try { el.focus(); el.select(); } catch (e3) { /* noop */ }
+    }, 40);
+  }
+
+  function addScheduleForMonth(m) {
+    let ds;
+    if (m != null) {
+      const y = m >= 3 ? data.year : data.year + 1;
+      ds = `${y}-${pad(m)}-01`;
+    } else {
+      const last = data.schedule[data.schedule.length - 1];
+      const d = last ? parseISO(last.date) : new Date(data.year, 2, 1);
+      const nd = d ? new Date(d.getTime() + 604800000) : new Date();
+      ds = iso(nd);
+    }
+    const item = { date: ds, title: "", kind: "행사" };
+    data.schedule.push(item);
+    data.schedule.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    persist(true); renderPanel(); renderRight(); renderCheck();
+    focusSchedule(data.schedule.indexOf(item));
   }
 
   function renderDday() {
@@ -487,13 +596,51 @@
     } catch (e) { toast("hwpx를 만들지 못했습니다: " + (e && e.message ? e.message : e), 4200); }
   }
 
-  function wsHwpx() {
+  async function wsHwpx() {
     if (!ensureHwpx()) return;
+    const btn = $("#btnWsHwpx");
+    if (btn && btn.disabled) return;
+    if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "만드는 중…"; }
     try {
-      const blob = window.OPENPKG_HWPX.buildWorkshop(data, { withNames: $("#optNames").checked });
+      const blob = await window.OPENPKG_HWPX.buildWorkshop(data, { withNames: $("#optNames").checked });
       download(blob, safeName(`${data.year}학년도 교직원 워크숍 자료`) + ".hwpx");
-      toast("워크숍 자료 hwpx(배부용 책자)를 내려받았습니다.");
+      toast(customTplInfo ? "올린 양식 틀로 워크숍 자료 hwpx를 내려받았습니다." : "학교 원본 틀 그대로 워크숍 자료 hwpx를 내려받았습니다(여백·글꼴·표 유지).", 3400);
     } catch (e) { toast("hwpx를 만들지 못했습니다: " + (e && e.message ? e.message : e), 4200); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || "hwpx 내려받기"; } }
+  }
+
+  /* ── 워크숍 양식(.hwpx) : 기본 학교 원본 틀 / 내가 올린 틀 ── */
+  function refreshTplUi() {
+    const nameEl = $("#tplName"), resetBtn = $("#btnTplReset");
+    if (!nameEl) return;
+    if (customTplInfo) {
+      nameEl.textContent = `올린 양식: ${customTplInfo.name} · 글자·표 자동 치환`;
+      resetBtn.hidden = false;
+    } else {
+      nameEl.textContent = "학교 원본 틀 · 2026 워크숍 양식(실명 0건)";
+      resetBtn.hidden = true;
+    }
+  }
+  async function initTemplate() {
+    try {
+      if (window.OPENPKG_HWPX && window.OPENPKG_HWPX.loadCustomTemplate) {
+        const c = await window.OPENPKG_HWPX.loadCustomTemplate();
+        customTplInfo = c ? { name: c.name } : null;
+      }
+    } catch (e) { customTplInfo = null; }
+    refreshTplUi();
+  }
+  async function uploadTemplate(file) {
+    try {
+      const buf = await file.arrayBuffer();
+      const u8 = new Uint8Array(buf.slice(0, 4));
+      if (!(u8[0] === 0x50 && u8[1] === 0x4b)) { toast("hwpx(PK zip) 파일이 아닙니다. 한글에서 저장한 .hwpx를 골라 주세요.", 3800); return; }
+      if (file.size > 30 * 1024 * 1024) { toast("양식 파일이 너무 큽니다(30MB 이하).", 3600); return; }
+      await window.OPENPKG_HWPX.saveCustomTemplate(file.name, buf);
+      customTplInfo = { name: file.name };
+      refreshTplUi();
+      toast("양식을 올렸습니다. 이 브라우저(IndexedDB)에만 저장되고, 워크숍 hwpx를 내려받을 때 이 틀로 바꿔 끼웁니다.", 4200);
+    } catch (e) { toast("양식을 저장하지 못했습니다: " + (e && e.message ? e.message : e), 4200); }
   }
 
   function boardSync() {
@@ -588,17 +735,43 @@
     if (!allowed) return;
 
     renderHeader(); renderDday(); renderPanel(); renderRight(); renderCheck();
+    initTemplate();
+
+    /* 12개월 보드: 달 선택 + 일정 목록 → 왼쪽 [일정] 탭 연결 */
+    $("#pvCal").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-month]");
+      if (!b) return;
+      const mv = b.dataset.month;
+      boardMonth = mv === "" ? null : +mv;
+      renderRight();
+    });
+    $("#pvEv").addEventListener("click", (ev) => {
+      const add = ev.target.closest("[data-addmonth]");
+      if (add) {
+        const mv = add.dataset.addmonth;
+        addScheduleForMonth(mv === "" ? null : +mv);
+        return;
+      }
+      const eb = ev.target.closest("[data-ev]");
+      if (eb) focusSchedule(+eb.dataset.ev);
+    });
+
+    /* 학교 양식(.hwpx) 올리기 / 되돌리기 */
+    $("#btnTplUp").addEventListener("click", () => $("#tplFile").click());
+    $("#tplFile").addEventListener("change", (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (f) uploadTemplate(f);
+      ev.target.value = "";
+    });
+    $("#btnTplReset").addEventListener("click", async () => {
+      if (!confirm("올린 양식을 지우고 학교 원본 기본 양식(실명 0건)으로 되돌립니다.")) return;
+      try { await window.OPENPKG_HWPX.clearCustomTemplate(); } catch (e) { /* noop */ }
+      customTplInfo = null; refreshTplUi();
+      toast("기본 양식으로 되돌렸습니다.");
+    });
 
     /* 화면 전환 */
     $$(".ops-tab").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
-    function switchView(v) {
-      view = v;
-      $$(".ops-tab").forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("is-on", on); b.setAttribute("aria-selected", String(on)); });
-      $("#viewWork").classList.toggle("is-on", v === "work");
-      $("#viewCheck").classList.toggle("is-on", v === "check");
-      if (v === "check") renderCheck();
-      try { window.scrollTo({ top: 0, behavior: "instant" }); } catch (e) { window.scrollTo(0, 0); }
-    }
 
     /* 편집 탭 */
     $$(".ptab").forEach((b) => b.addEventListener("click", () => {
@@ -678,12 +851,8 @@
         persist(true); renderPanel(); renderRight(); renderCheck(); return;
       }
       if (act === "addsch") {
-        const last = data.schedule[data.schedule.length - 1];
-        const d = last ? parseISO(last.date) : new Date(2027, 2, 1);
-        const nd = d ? new Date(d.getTime() + 604800000) : new Date();
-        data.schedule.push({ date: iso(nd), title: "", kind: "행사" });
-        data.schedule.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-        persist(true); renderPanel(); renderRight(); renderCheck(); return;
+        addScheduleForMonth(boardMonth);
+        return;
       }
       if (act === "delsch") {
         data.schedule.splice(+b.dataset.i, 1); persist(true); renderPanel(); renderRight(); renderCheck(); return;
@@ -764,19 +933,53 @@
     });
     $("#btnGoNames").addEventListener("click", () => {
       switchView("work");
-      ptab = "people";
-      $$(".ptab").forEach((x) => { const on = x.dataset.ptab === ptab; x.classList.toggle("is-on", on); x.setAttribute("aria-selected", String(on)); });
-      renderPanel();
+      setPanelTab("people");
       $("#panelBody").scrollTop = 0;
     });
 
-    /* 체크리스트 */
+    /* 체크리스트 — 기본 8단계 체크 + 내가 추가한 할 일 추가·수정·삭제 */
     $("#chkList").addEventListener("click", (ev) => {
+      const eBtn = ev.target.closest("[data-cedit]");
+      if (eBtn) { editingStep = eBtn.dataset.cedit; renderCheck(); return; }
+      const dBtn = ev.target.closest("[data-cdel]");
+      if (dBtn) {
+        const id = dBtn.dataset.cdel;
+        const it = customSteps.find((x) => x.id === id);
+        if (!it) return;
+        if (!confirm(`「${it.title || "제목 없음"}」 할 일을 지웁니다.`)) return;
+        customSteps = customSteps.filter((x) => x.id !== id);
+        delete checks[id];
+        if (editingStep === id) editingStep = null;
+        save(CHK_ITEMS, customSteps); save(CHK, checks);
+        renderCheck();
+        toast("할 일을 지웠습니다.");
+        return;
+      }
+      if (ev.target.closest("[data-ccancel]")) { editingStep = null; renderCheck(); return; }
+      if (ev.target.closest("[data-csave]")) { saveCustomStepFromForm(); return; }
       const b = ev.target.closest("[data-step]");
       if (!b) return;
       const id = b.dataset.step;
       checks[id] = !checks[id];
       save(CHK, checks); renderCheck();
+    });
+    $("#chkList").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && ev.target.closest(".chk-edit")) { ev.preventDefault(); saveCustomStepFromForm(); }
+      else if (ev.key === "Escape" && ev.target.closest(".chk-edit")) { editingStep = null; renderCheck(); }
+    });
+    $("#btnChkAdd").addEventListener("click", () => {
+      editingStep = "new";
+      renderCheck();
+      const li = $("#chkList .chk-edit-wrap");
+      if (li) { try { li.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* noop */ } }
+    });
+    $("#btnChkReset").addEventListener("click", () => {
+      if (!customSteps.length && !Object.keys(checks).length) { toast("되돌릴 내용이 없습니다."); return; }
+      if (!confirm("추가한 할 일과 체크 표시를 모두 지우고 기본 8단계로 되돌립니다.")) return;
+      customSteps = []; checks = {}; editingStep = null;
+      save(CHK_ITEMS, customSteps); save(CHK, checks);
+      renderCheck();
+      toast("기본 8단계로 되돌렸습니다.");
     });
     $$("[data-go]").forEach((b) => b.addEventListener("click", () => {
       const go = b.dataset.go;

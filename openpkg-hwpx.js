@@ -257,7 +257,7 @@
     ["주례중 스마트 교무실", "pjk5411.github.io/jurye-board/", "일반 / · 부서장 ?dept= · 교무부장 ?mode=leader"],
   ];
 
-  function buildWorkshop(data, opt) {
+  function buildWorkshopLegacy(data, opt) {
     opt = opt || {};
     const withNames = !!opt.withNames;
     const year = data.year || 2027;
@@ -431,10 +431,366 @@
     return out.join("\n");
   }
 
+  /* ════════════════════════════════════════════════════════
+   *  학교 원본 .hwpx 틀 기반 생성기 (2026-12-17)
+   *  · templates/workshop-base.hwpx(실명 0건 기본 양식)를 읽어
+   *    학년도·학교명·워크숍 날짜/장소·부서장·담임·업무분장·학사일정만 갈아끼웁니다.
+   *  · 사용자가 올린 .hwpx 양식(IndexedDB 저장)도 같은 방식으로 처리합니다.
+   * ════════════════════════════════════════════════════════ */
+  const TPL_URL = "templates/workshop-base.hwpx?v=20261217a";
+  let baseTplPromise = null;
+
+  function encUtf8(s) { return new TextEncoder().encode(s); }
+  function decUtf8(u8) { return new TextDecoder("utf-8").decode(u8); }
+
+  async function deflateRaw(u8) {
+    const st = new Blob([u8]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(st).arrayBuffer());
+  }
+  async function inflateRaw2(u8) {
+    if (typeof DecompressionStream === "undefined") throw new Error("이 브라우저는 hwpx 압축 해제를 지원하지 않습니다. 최신 Chrome/Safari로 열어 주세요.");
+    const st = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(st).arrayBuffer());
+  }
+
+  /* zip 읽기 — 중앙목록(EOCD) 파싱 → deflate-raw 해제 */
+  async function unzip(ab) {
+    const u8 = ab instanceof Uint8Array ? ab : new Uint8Array(ab);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("hwpx(zip) 파일을 읽지 못했습니다.");
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const files = new Map(), order = [], td = new TextDecoder("utf-8");
+    for (let k = 0; k < count; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("hwpx 파일의 zip 목록이 손상되었습니다.");
+      const method = dv.getUint16(p + 10, true);
+      const csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const lho = dv.getUint32(p + 42, true);
+      const name = td.decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + elen + clen;
+      const ln = dv.getUint16(lho + 26, true), le = dv.getUint16(lho + 28, true);
+      const ds = lho + 30 + ln + le;
+      const comp = u8.subarray(ds, ds + csize);
+      let data;
+      if (method === 0) data = comp.slice();
+      else if (method === 8) data = await inflateRaw2(comp);
+      else throw new Error("지원하지 않는 zip 압축 방식(" + method + ")");
+      files.set(name, data); order.push(name);
+    }
+    return { files, order };
+  }
+
+  /* zip 쓰기(deflate) — mimetype은 압축 없이 첫 항목 */
+  async function zipPacked(files) {
+    const td = new TextEncoder(), parts = [], dir = [];
+    let off = 0;
+    const u16 = (n) => [n & 255, (n >>> 8) & 255];
+    const u32 = (n) => [...u16(n & 65535), ...u16((n >>> 16) & 65535)];
+    for (const [name, content] of files) {
+      const nm = td.encode(name);
+      const raw = (content instanceof Uint8Array) ? content : td.encode(content);
+      let method = 0, body = raw;
+      if (name !== "mimetype" && raw.length > 128 && typeof CompressionStream !== "undefined") {
+        try { const z = await deflateRaw(raw); if (z.length < raw.length) { body = z; method = 8; } } catch (e) { /* 그대로 저장 */ }
+      }
+      const crc = crc32(raw);
+      const common = [...u16(20), ...u16(0x800), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(raw.length), ...u16(nm.length), ...u16(0)];
+      const local = new Uint8Array([...u32(0x04034b50), ...common]);
+      parts.push(local, nm, body);
+      dir.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
+      off += local.length + nm.length + body.length;
+    }
+    const dsize = dir.reduce((n, a) => n + a.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u32(0), ...u16(files.length), ...u16(files.length), ...u32(dsize), ...u32(off), ...u16(0)]);
+    return new Blob([...parts, ...dir, end], { type: "application/hwp+zip" });
+  }
+
+  /* ── 기본 양식 불러오기 ─────────────────────────── */
+  function loadBaseBytes() {
+    if (!baseTplPromise) {
+      baseTplPromise = fetch(TPL_URL).then((r) => {
+        if (!r.ok) throw new Error("기본 양식(workshop-base.hwpx)을 불러오지 못했습니다 (" + r.status + ")");
+        return r.arrayBuffer();
+      }).catch((e) => { baseTplPromise = null; throw e; });
+    }
+    return baseTplPromise;
+  }
+
+  /* ── 올린 양식 저장(IndexedDB, 안 되면 메모리) ───── */
+  const IDB_NAME = "jurye-openpkg-tpl", IDB_STORE = "templates";
+  let memCustom = null;
+  function openIdb() {
+    return new Promise((res, rej) => {
+      if (!global.indexedDB) return rej(new Error("no-indexeddb"));
+      const rq = global.indexedDB.open(IDB_NAME, 1);
+      rq.onupgradeneeded = () => { if (!rq.result.objectStoreNames.contains(IDB_STORE)) rq.result.createObjectStore(IDB_STORE); };
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error);
+    });
+  }
+  async function saveCustomTemplate(name, bytes) {
+    const buf = (bytes instanceof ArrayBuffer) ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    memCustom = { name: name || "내 양식.hwpx", bytes: buf };
+    try {
+      const db = await openIdb();
+      await new Promise((res, rej) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put({ name: memCustom.name, bytes: buf, savedAt: Date.now() }, "custom");
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      });
+    } catch (e) { /* IndexedDB 없으면 이번 화면에서만 사용 */ }
+    return memCustom;
+  }
+  async function loadCustomTemplate() {
+    if (memCustom) return memCustom;
+    try {
+      const db = await openIdb();
+      const v = await new Promise((res, rej) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const rq = tx.objectStore(IDB_STORE).get("custom");
+        rq.onsuccess = () => res(rq.result || null); rq.onerror = () => rej(rq.error);
+      });
+      if (v && v.bytes) { memCustom = { name: v.name, bytes: v.bytes }; return memCustom; }
+    } catch (e) { /* noop */ }
+    return null;
+  }
+  async function clearCustomTemplate() {
+    memCustom = null;
+    try {
+      const db = await openIdb();
+      await new Promise((res, rej) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete("custom");
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      });
+    } catch (e) { /* noop */ }
+  }
+
+  /* ── 값 토큰 ─────────────────────────────────────── */
+  function p2(n) { return String(n).padStart(2, "0"); }
+  function parseD(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
+    if (!m) return null;
+    const dt = new Date(+m[1], +m[2] - 1, +m[3]);
+    return { y: +m[1], m: +m[2], d: +m[3], wd: dt.getDay() };
+  }
+  const WD_K = "일월화수목금토";
+  function addDaysIso(iso, n) {
+    const p = parseD(iso); if (!p) return "";
+    const dt = new Date(p.y, p.m - 1, p.d + n);
+    return dt.getFullYear() + "-" + p2(dt.getMonth() + 1) + "-" + p2(dt.getDate());
+  }
+  function fmtCoverRange(a, b) {
+    const s = parseD(a); if (!s) return "";
+    const t1 = s.y + ". " + s.m + ". " + s.d + ".(" + WD_K[s.wd] + ")";
+    const e = parseD(b);
+    if (!e) return t1;
+    const t2 = (e.y === s.y) ? (e.m + ". " + e.d + ".(" + WD_K[e.wd] + ")") : (e.y + ". " + e.m + ". " + e.d + ".(" + WD_K[e.wd] + ")");
+    return t1 + " ~ " + t2;
+  }
+  function fmtShortD(iso) { const s = parseD(iso); return s ? (s.m + "." + s.d + "(" + WD_K[s.wd] + ")") : String(iso || ""); }
+
+  function tokenVals(data) {
+    const year = String(data.year || 2027);
+    const school = data.school || "주례중학교";
+    const ws = data.workshop || {};
+    const start = ws.start || "2027-02-09";
+    return {
+      "{{YEAR}}": year,
+      "{{SCHOOL_SP}}": Array.from(school).join(" "),
+      "{{SCHOOL}}": school,
+      "{{WS_DATE}}": fmtCoverRange(start, ws.end || start),
+      "{{WS_PLACE}}": ws.place || "본관 강당",
+      "{{WS_D1}}": fmtShortD(start),
+      "{{WS_D2}}": fmtShortD(addDaysIso(start, 1)),
+      "{{WS_D3}}": fmtShortD(addDaysIso(start, 2)),
+    };
+  }
+  function normDept(s) { return String(s || "").replace(/\s+/g, ""); }
+  function deptBoss(data, name) {
+    const key = normDept(name);
+    if (!key) return "";
+    const d = (data.depts || []).find((x) => { const n = normDept(x.name); return n && (n === key || n.indexOf(key) === 0 || key.indexOf(n) === 0); });
+    if (!d) return "";
+    const rs = d.rows || [];
+    const r = rs.find((r) => /부\s*장/.test(r.task || "")) || rs[0] || {};
+    return String(r.name || "").trim();
+  }
+  function fillScalars(xml, vals, data, withNames) {
+    for (const k in vals) xml = xml.split(k).join(x(vals[k]));
+    xml = xml.replace(/\{\{BOSS:([^}]+)\}\}/g, (m, nm) => x(deptBoss(data, nm) || ""));
+    xml = xml.replace(/\{\{HR:(\d+)-(\d+)\}\}/g, (m, g, c) => x(withNames ? ((data.homeroom || {})[g + "-" + c] || "") : ""));
+    return xml;
+  }
+
+  /* ── 표 스켈레톤 재구성 ──────────────────────────── */
+  function splitRowsJs(seg) {
+    const first = seg.indexOf("<hp:tr>"), last = seg.lastIndexOf("</hp:tr>") + 8;
+    if (first < 0 || last < 8) return { head: seg, rows: [], tail: "" };
+    return { head: seg.slice(0, first), rows: seg.slice(first, last).match(/<hp:tr>[\s\S]*?<\/hp:tr>/g) || [], tail: seg.slice(last) };
+  }
+  function firstCellSz(tr) { const m = /<hp:cellSz width="\d+" height="(\d+)"/.exec(tr); return m ? +m[1] : 0; }
+  function calcLines(text, width, charW) {
+    const per = Math.max(1, Math.floor((width - 282) / (charW || 640)));
+    return String(text == null ? "" : text).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((l.length || 0) / per)), 0);
+  }
+  function removeFirstCell(tr) {
+    const m = /<hp:tr>\s*<hp:tc [\s\S]*?<\/hp:tc>/.exec(tr);
+    return m ? "<hp:tr>" + tr.slice(m[0].length) : tr;
+  }
+  function tableAround(xml, pos) {
+    const a = xml.lastIndexOf("<hp:tbl ", pos);
+    const b = xml.indexOf("</hp:tbl>", pos) + 9;
+    return a < 0 || b < 9 ? null : [a, b];
+  }
+  function reindexRows(rows, head, tail) {
+    const all = rows.map((tr, i) => tr.replace(/(<hp:cellAddr colAddr="\d+" rowAddr=")\d+(")/g, "$1" + i + "$2"));
+    return { xml: head + all.join("") + tail, all };
+  }
+
+  /* 업무분장 표 — 스켈레톤 행 하나를 data.depts 행 수만큼 복제 */
+  function rebuildDuty(xml, data, withNames) {
+    const pos = xml.indexOf("{{D_DEPT}}");
+    if (pos < 0) return xml;
+    const sp = tableAround(xml, pos); if (!sp) return xml;
+    const seg = xml.slice(sp[0], sp[1]);
+    const { head, rows, tail } = splitRowsJs(seg);
+    const sk = rows.findIndex((r) => r.indexOf("{{D_TASK}}") >= 0);
+    if (sk < 0) return xml;
+    const pre = rows.slice(0, sk), post = rows.slice(sk + 1), skel = rows[sk];
+    const W = [3072, 4486, 3220, 2652, 37312];
+    const out = [];
+    (data.depts || []).forEach((dept) => {
+      const rs = (dept.rows && dept.rows.length) ? dept.rows : [{ task: "", name: "", home: false, note: "" }];
+      rs.forEach((r, ri) => {
+        let row = skel;
+        row = row.split("{{D_DEPT}}").join(ri === 0 ? x(dept.name || "") : "");
+        row = row.split("{{D_TASK}}").join(x(r.task || ""));
+        row = row.split("{{D_NAME}}").join(x(withNames ? (r.name || "") : ""));
+        row = row.split("{{D_HOME}}").join(x(r.home ? "○" : ""));
+        row = row.split("{{D_NOTE}}").join(x(r.note || ""));
+        if (ri > 0) row = removeFirstCell(row);
+        else row = row.replace(/(<hp:cellSpan colSpan="1" rowSpan=")\d+(")/, "$1" + rs.length + "$2");
+        const lines = Math.max(1, calcLines(dept.name || "", W[0]), calcLines(r.task || "", W[1]), calcLines(withNames ? (r.name || "") : "", W[2]), calcLines(r.home ? "○" : "", W[3]), calcLines(r.note || "", W[4]));
+        const h = 1082 + (lines - 1) * 800;
+        row = row.replace(/(<hp:cellSz width="\d+" height=")\d+(")/g, "$1" + h + "$2");
+        out.push(row);
+      });
+    });
+    const { xml: body, all } = reindexRows(pre.concat(out, post), head, tail);
+    let ns = body.replace(/rowCnt="\d+"/, 'rowCnt="' + all.length + '"');
+    const totalH = all.reduce((n, tr) => n + firstCellSz(tr), 0);
+    ns = ns.replace(/(<hp:sz width="\d+" widthRelTo="ABSOLUTE" height=")\d+(")/, "$1" + totalH + "$2");
+    return xml.slice(0, sp[0]) + ns + xml.slice(sp[1]);
+  }
+
+  /* 연간 학사일정 표 — 일정 수만큼 행 복제 */
+  function rebuildSchedule(xml, data) {
+    const pos = xml.indexOf("{{S_MONTH}}");
+    if (pos < 0) return xml;
+    const sp = tableAround(xml, pos); if (!sp) return xml;
+    const seg = xml.slice(sp[0], sp[1]);
+    const { head, rows, tail } = splitRowsJs(seg);
+    const sk = rows.findIndex((r) => r.indexOf("{{S_TITLE}}") >= 0);
+    if (sk < 0) return xml;
+    const pre = rows.slice(0, sk), post = rows.slice(sk + 1), skel = rows[sk];
+    const W = [3200, 5200, 33942, 8400];
+    const list = (data.schedule || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const items = list.length ? list : [{ date: "", title: "등록된 일정이 없습니다.", kind: "" }];
+    const out = items.map((e) => {
+      const p = parseD(e.date);
+      const month = p ? (p.m + "월") : "";
+      const date = p ? (p.m + "." + p.d + ".(" + WD_K[p.wd] + ")") : String(e.date || "");
+      const title = e.title || "", kind = e.kind || "";
+      let row = skel;
+      row = row.split("{{S_MONTH}}").join(x(month));
+      row = row.split("{{S_DATE}}").join(x(date));
+      row = row.split("{{S_TITLE}}").join(x(title));
+      row = row.split("{{S_KIND}}").join(x(kind));
+      const lines = Math.max(1, calcLines(month, W[0]), calcLines(date, W[1]), calcLines(title, W[2]), calcLines(kind, W[3]));
+      const h = 1082 + (lines - 1) * 800;
+      row = row.replace(/(<hp:cellSz width="\d+" height=")\d+(")/g, "$1" + h + "$2");
+      return row;
+    });
+    const { xml: body, all } = reindexRows(pre.concat(out, post), head, tail);
+    let ns = body.replace(/rowCnt="\d+"/, 'rowCnt="' + all.length + '"');
+    const totalH = all.reduce((n, tr) => n + firstCellSz(tr), 0);
+    ns = ns.replace(/(<hp:sz width="\d+" widthRelTo="ABSOLUTE" height=")\d+(")/, "$1" + totalH + "$2");
+    return xml.slice(0, sp[0]) + ns + xml.slice(sp[1]);
+  }
+
+  /* 올린 양식(토큰 없는 다른 .hwpx)을 위한 글자 치환 */
+  function unxText(t) { return t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"); }
+  function mapTextNodeXml(xml, fn) {
+    return xml.replace(/<hp:t>([^<]*)<\/hp:t>/g, (m, inner) => { const out = fn(unxText(inner)); return "<hp:t>" + x(out) + "</hp:t>"; });
+  }
+  function genericSwap(xml, data) {
+    const year = String(data.year || 2027);
+    const school = data.school || "주례중학교";
+    const sp = Array.from(school).join(" ");
+    const ws = data.workshop || {};
+    const start = ws.start || "2027-02-09", end = ws.end || start;
+    const rangeRe = /\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.\s*\([일월화수목금토]\)\s*~\s*(?:\d{4}\.\s*)?\d{1,2}\.\s*\d{1,2}\.\s*\([일월화수목금토]\)/g;
+    return mapTextNodeXml(xml, (t) => {
+      let s = t.replace(/20\d{2}학년도/g, year + "학년도");
+      if (/주\s*례\s*여\s*자\s*중\s*학\s*교/.test(s)) s = s.replace(/주\s*례\s*여\s*자\s*중\s*학\s*교/g, sp);
+      s = s.replace(/주례여자중학교|주례중학교|주례여중/g, school);
+      if (rangeRe.test(s)) { rangeRe.lastIndex = 0; s = s.replace(rangeRe, fmtCoverRange(start, end)); }
+      return s;
+    });
+  }
+
+  /* ── 양식 기반 문서 조립 ─────────────────────────── */
+  async function buildFromTemplate(bytes, data, opts) {
+    opts = opts || {};
+    const withNames = !!opts.withNames;
+    const custom = !!opts.custom;
+    const z = await unzip(bytes);
+    if (!z.files.has("Contents/section0.xml")) throw new Error("한글(.hwpx) 양식이 아닙니다 — Contents/section0.xml이 없습니다.");
+    const vals = tokenVals(data);
+    const files = z.order.map((name) => {
+      if (name === "Contents/section0.xml" || name === "Contents/section1.xml") {
+        let xml = decUtf8(z.files.get(name));
+        if (xml.indexOf("{{D_DEPT}}") >= 0) xml = rebuildDuty(xml, data, withNames);
+        if (xml.indexOf("{{S_MONTH}}") >= 0) xml = rebuildSchedule(xml, data);
+        xml = fillScalars(xml, vals, data, withNames);
+        if (custom) xml = genericSwap(xml, data);
+        return [name, encUtf8(xml)];
+      }
+      if (name === "Preview/PrvText.txt") {
+        return [name, encUtf8(plainWorkshop(data, withNames).slice(0, 3000))];
+      }
+      return [name, z.files.get(name)];
+    });
+    return zipPacked(files);
+  }
+
+  async function buildWorkshop(data, opt) {
+    opt = opt || {};
+    let bytes = opt.template || null;
+    let custom = false;
+    if (!bytes) {
+      const c = await loadCustomTemplate();
+      if (c && c.bytes) { bytes = c.bytes; custom = true; }
+    } else { custom = true; }
+    if (!bytes) bytes = await loadBaseBytes();
+    return buildFromTemplate(bytes, data, { withNames: !!opt.withNames, custom });
+  }
+
   global.OPENPKG_HWPX = {
     ready: () => !!(BASE && SECPR),
     buildDuty,
     buildWorkshop,
+    buildFromTemplate,
+    loadBaseBytes,
+    saveCustomTemplate,
+    loadCustomTemplate,
+    clearCustomTemplate,
     SECTIONS,
     classList,
   };
