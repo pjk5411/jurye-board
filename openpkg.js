@@ -597,6 +597,7 @@
       $("#viewWork").classList.toggle("is-on", v === "work");
       $("#viewCheck").classList.toggle("is-on", v === "check");
       if (v === "check") renderCheck();
+      try { window.scrollTo({ top: 0, behavior: "instant" }); } catch (e) { window.scrollTo(0, 0); }
     }
 
     /* 편집 탭 */
