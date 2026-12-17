@@ -12,7 +12,6 @@
     memos: "jurye.memos.v1",
     checks: "jurye.checks.v1",
     notes: "jurye.notes.v1",
-    big: "jurye.bigtext.v1",
   };
   const ACADEMIC_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2];
   // 나이스 오픈API: 부산광역시교육청(C10) 주례중학교
@@ -68,7 +67,6 @@
     mode: "today",
     leader: false,
     role: { kind: "staff", dept: "", label: "일반 교직원 (읽기)", raw: "" },
-    bigText: false,
     month: String(new Date().getMonth() + 1),
     refDate: todayISO(),
     query: "",
@@ -379,17 +377,10 @@
     return `<span class="${cls || "dl-badge"}">${d === 0 ? "오늘 마감" : "마감 D-" + d}</span>`;
   }
 
-  /* 글자 크게 */
-  function applyBigText(on, persist) {
-    state.bigText = !!on;
-    document.body.classList.toggle("big-text", state.bigText);
-    const b = $("#btnBigText");
-    if (b) {
-      b.classList.toggle("is-on", state.bigText);
-      b.setAttribute("aria-pressed", state.bigText ? "true" : "false");
-      b.title = state.bigText ? "기본 글자 크기로 되돌리기" : "글자를 크고 진하게 (설정이 이 브라우저에 저장됩니다)";
-    }
-    if (persist) save(KEYS.big, state.bigText);
+  /* 글자 크기는 styles.css의 --fsx(1.28)로 고정 — 상단 가+ 버튼은 없앴습니다. */
+  function purgeLegacyBigText() {
+    try { localStorage.removeItem("jurye.bigtext.v1"); } catch (e) {}
+    document.body.classList.remove("big-text");
   }
 
   /* ── 권한: 주소 파라미터로만 결정 (PIN 없음) ──────────
@@ -1722,10 +1713,6 @@
     $("#weekNow").addEventListener("click", () => { state.weekOffset = 0; renderMeeting(); });
     $("#btnPrintSummary").addEventListener("click", () => { buildPrint(); setTimeout(() => window.print(), 60); });
     $("#btnPrint").addEventListener("click", () => { buildPrint(); setTimeout(() => window.print(), 60); });
-    $("#btnBigText").addEventListener("click", () => {
-      applyBigText(!state.bigText, true);
-      toast(state.bigText ? "글자를 크게 했습니다." : "기본 글자 크기입니다.");
-    });
     $("#btnExportCsv").addEventListener("click", exportCsv);
     $("#btnBackup").addEventListener("click", backup);
     $("#btnParsePaste").addEventListener("click", () => {
@@ -1809,7 +1796,7 @@
   }
 
   async function init() {
-    applyBigText(load(KEYS.big, false));
+    purgeLegacyBigText();
     applyLeaderMode();
     bindStatic();
     if (!state.sheetMonth) state.sheetMonth = parseISO(state.refDate).getMonth() + 1;

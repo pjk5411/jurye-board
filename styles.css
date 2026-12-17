@@ -12,11 +12,11 @@
 :root{
   --bg:#F7F8FA;
   --surface:#FFFFFF;
-  --ink:#101828;
-  --ink-2:#344054;
-  --sub:#667085;
-  --muted:#98A2B3;
-  --line:#EAECF0;
+  --ink:#0A0F1E;
+  --ink-2:#1D2939;
+  --sub:#344054;
+  --muted:#475467;
+  --line:#DDE1E8;
   --line-2:#F2F4F7;
   --accent:#2F5FE0;
   --accent-soft:#EFF4FF;
@@ -29,7 +29,7 @@
   --r-md:12px;
   --r-sm:9px;
   --shadow:0 1px 2px rgba(16,24,40,.04);
-  --fsx:1;               /* 글자 배율 — 가+ 에서 1.28로 키웁니다 */
+  --fsx:1.28;            /* 글자 배율 — 교무실 모니터 기준 1.28배를 기본값으로 고정 (인쇄에서는 1로 되돌림) */
   --wrap:1180px;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
@@ -913,7 +913,6 @@ table.sheet .chk-row td{background:#FCFCFD}
 @media print{
   body{background:#fff}
   .topbar,.approval,.page,.modal,.toast{display:none !important}
-  body.big-text #app{zoom:1 !important}
   /* 일반 인쇄물(시간표·요약) — A4 포스터(:not(.poster))에는 적용하지 않습니다.
      포스터는 미리보기와 인쇄가 같은 스타일이어야 하므로 여기서 덮어쓰지 않습니다. */
   .print-area:not(.poster){display:block !important;font-size:12px;color:#000;line-height:1.38}
@@ -941,18 +940,10 @@ table.sheet .chk-row td{background:#FCFCFD}
 /* 일반 교직원 화면에서는 운영용 버튼·배지를 숨깁니다 */
 body.is-staff #nbCopyAll,body.is-staff #nbSync{display:none}
 
-/* ───────── 글자 크게 (가+) — 교무실 모니터에서 한눈에 읽히게 ───────── */
-/* 모든 탭·컴포넌트가 --fsx 배율 하나로 함께 커집니다.
-   기본 본문 16px → 20.5px, 보조·버튼·배지 13.5~14.2px → 17.3~18.2px, 제목 약 1.28배.
+/* ───────── 글자 크기 — 교무실 모니터에서 한눈에 읽히게 ───────── */
+/* 모든 탭·컴포넌트가 --fsx 배율 하나로 함께 커집니다(기본 1.28).
+   본문 16px → 20.5px, 보조·버튼·배지 13.5~14.2px → 17.3~18.2px, 제목 약 1.28배.
    A4 포스터(.pg)·인쇄물은 pt 단위라 영향받지 않고, 인쇄 시에는 --fsx를 1로 고정합니다. */
-body.big-text{
-  --fsx:1.28;
-  --ink:#0A0F1E;
-  --ink-2:#1D2939;
-  --sub:#344054;
-  --muted:#475467;
-  --line:#DDE1E8;
-}
 
 /* ══════════════════ 반응형 ══════════════════ */
 @media (max-width:1080px){
@@ -1284,7 +1275,7 @@ body.big-text{
   .ac-s-x{grid-area:x;align-self:end}
 }
 
-/* 인쇄물은 1페이지 규격 유지 — 가+ 여도 인쇄에서는 배율을 되돌립니다 */
+/* 인쇄물은 1페이지 규격 유지 — 화면 배율(1.28)과 무관하게 인쇄에서는 1로 되돌립니다 */
 @media print{
-  body,body.big-text{--fsx:1 !important}
+  body{--fsx:1 !important}
 }
