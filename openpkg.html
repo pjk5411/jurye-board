@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F8FA">
+<title>신학기 교무 오픈 패키지 — 주례중</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23101828'/%3E%3Ctext x='50' y='72' font-size='60' font-family='sans-serif' font-weight='700' fill='%23fff' text-anchor='middle'%3E%EC%A3%BC%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="openpkg.css?v=20261217a">
+</head>
+<body data-access="locked">
+
+<!-- ════════ 교무부장 전용 안내 (권한 없음) ════════ -->
+<div id="gate" class="gate" hidden>
+  <div class="gate-card">
+    <span class="crest">주</span>
+    <h1>교무부장 전용 화면입니다</h1>
+    <p>신학기 교무 오픈 패키지는 <b>교무부장(?mode=leader)</b> 화면에서만 열립니다.<br>
+       일반 교직원·부서장 화면에는 이 화면이 나타나지 않습니다.</p>
+    <a class="btn btn--primary" href="./?mode=leader">교무부장 화면으로 열기</a>
+    <a class="btn btn--ghost" href="./">교무실로 돌아가기</a>
+  </div>
+</div>
+
+<div id="app" hidden>
+
+<!-- ════════ 상단 ════════ -->
+<header class="op-top">
+  <a class="op-back" href="./?mode=leader" title="주례중 스마트 교무실로 돌아가기">‹ 교무실</a>
+  <div class="op-brand">
+    <span class="crest">주</span>
+    <b>교무 오픈 패키지</b>
+    <span class="op-sub" id="opSub">주례중 · 2027학년도 신학기</span>
+  </div>
+  <div class="op-top-r">
+    <span class="op-chip op-chip--line" id="opYearChip">2026 틀에서 시작</span>
+    <span class="op-today" id="opToday"></span>
+    <button class="iconbtn" id="btnReset" type="button" title="2026 틀 기본값으로 되돌리기">↺</button>
+  </div>
+</header>
+
+<!-- ════════ 진행 띠 + 화면 전환 ════════ -->
+<div class="op-strip">
+  <div class="ops-lead">
+    <b>1~2월 교무 오픈 준비</b>
+    <span>분장표 · 워크숍 자료 · 학사일정을 한 순서로</span>
+  </div>
+  <div class="ops-prog">
+    <div class="lb"><span>진행</span><span><b id="pgN">0</b> / 8</span></div>
+    <div class="bar"><i id="pgBar"></i></div>
+  </div>
+  <div class="ops-dday">
+    <b id="ddLabel">D-54</b>
+    <span id="ddSub">2.9(화) 워크숍 1일차</span>
+  </div>
+  <div class="ops-tabs" role="tablist" aria-label="화면">
+    <button class="ops-tab is-on" id="tabWork" data-view="work" role="tab" aria-selected="true">작업대</button>
+    <button class="ops-tab" id="tabCheck" data-view="check" role="tab" aria-selected="false">준비 체크리스트</button>
+  </div>
+</div>
+
+<main class="op-main">
+
+  <!-- ════════ 작업대 ════════ -->
+  <section id="viewWork" class="op-view is-on">
+
+    <!-- 좌측 틀 편집 -->
+    <aside class="op-panel" aria-label="틀 편집">
+      <div class="panel-h">
+        <b>틀 편집</b>
+        <span class="sv" id="saveState">이 브라우저에만 저장</span>
+      </div>
+      <div class="panel-tabs" role="tablist" aria-label="편집 항목">
+        <button class="ptab is-on" data-ptab="dept" role="tab" aria-selected="true">부서·업무</button>
+        <button class="ptab" data-ptab="people" role="tab" aria-selected="false">담임·인원</button>
+        <button class="ptab" data-ptab="sched" role="tab" aria-selected="false">일정</button>
+      </div>
+      <div class="panel-body" id="panelBody"></div>
+      <div class="panel-tools">
+        <button class="ptool" id="btnAddDept" type="button">＋ 부서</button>
+        <button class="ptool" id="btnFillSample" type="button" title="교사 A · 교사 B … 자리표시자로 이름 칸을 채웁니다">예시 이름</button>
+        <button class="ptool" id="btnClearNames" type="button">이름 비우기</button>
+      </div>
+      <div class="panel-foot">
+        <button class="pbtn" id="btnCsvIn" type="button">CSV 불러오기</button>
+        <button class="pbtn" id="btnCsvOut" type="button">CSV 내보내기</button>
+        <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" hidden>
+      </div>
+      <div class="panel-sum" id="panelSum"></div>
+    </aside>
+
+    <!-- 우측 3종 -->
+    <section class="op-work" aria-label="3종 미리보기">
+      <div class="work-h">
+        <h2>3종 미리보기</h2>
+        <span class="live" id="liveTag"><i></i>방금 반영</span>
+        <div class="rt">
+          <label class="namesel" title="출력할 때 담당자 이름을 넣을지 고릅니다">
+            <input type="checkbox" id="optNames"><span>이름 포함 출력</span>
+          </label>
+          <button class="btn btn--sm btn--primary" id="btnAll" type="button">3종 모두 내려받기</button>
+        </div>
+      </div>
+
+      <div class="cards">
+
+        <!-- ① 업무분장표 -->
+        <article class="op-card" id="cardDuty">
+          <div class="card-h">
+            <span class="num">1</span>
+            <b>업무분장표</b>
+            <span class="fmt">A4 · hwpx</span>
+          </div>
+          <div class="pv" id="pvDuty"></div>
+          <div class="card-f">
+            <span class="st" id="stDuty">담당 0칸 · 변경 반영됨</span>
+            <div class="b2">
+              <button class="btn btn--primary" id="btnDutyHwpx" type="button">hwpx 내려받기</button>
+              <button class="btn" id="btnDutyA4" type="button">A4 인쇄</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- ② 워크숍 자료 -->
+        <article class="op-card" id="cardWs">
+          <div class="card-h">
+            <span class="num">2</span>
+            <b>워크숍 자료</b>
+            <span class="fmt" id="wsFmt">hwp · 9쪽</span>
+          </div>
+          <div class="pv">
+            <div class="pv-cap" id="wsCap">2027학년도 「새학년 함께 준비하는 달」</div>
+            <ul class="pv-toc" id="pvToc"></ul>
+          </div>
+          <div class="card-f">
+            <span class="st" id="stWs">목차 8장 · 분장표와 같은 이름으로</span>
+            <div class="b2">
+              <button class="btn btn--primary" id="btnWsHwpx" type="button">hwpx 내려받기</button>
+              <button class="btn" id="btnWsToc" type="button">목차 미리보기</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- ③ 학사일정 -->
+        <article class="op-card" id="cardCal">
+          <div class="card-h">
+            <span class="num">3</span>
+            <b>학사일정 초안</b>
+            <span class="fmt">12개월 · 보드</span>
+          </div>
+          <div class="pv">
+            <div class="pv-cap" id="calCap">2027. 3 ~ 2028. 2</div>
+            <div class="pv-cal" id="pvCal"></div>
+            <div class="pv-ev" id="pvEv"></div>
+          </div>
+          <div class="card-f">
+            <span class="st" id="stCal">행사 0건</span>
+            <div class="b2">
+              <button class="btn btn--primary" id="btnBoard" type="button">보드에 반영</button>
+              <button class="btn" id="btnCalA4" type="button">A4 1장</button>
+            </div>
+          </div>
+        </article>
+
+      </div>
+
+      <div class="strip">
+        <div class="strip-l">
+          <div class="strip-h">
+            <b>3종에 함께 들어가는 값</b>
+            <span>한 곳만 고치면 셋 다 바뀝니다</span>
+          </div>
+          <div class="strip-vals" id="stripVals"></div>
+          <div class="strip-foot" id="stripFoot">3종 모두 최신 · 이름을 채우면 3종에 동시에 들어갑니다</div>
+        </div>
+        <div class="strip-r">
+          <b>이름은 마지막에 한 번만</b>
+          <span>비어 있는 자리는 그대로 두고 3종을 먼저 뽑습니다. 이름은 한글 파일에서 채우거나 내 PC에서 CSV로만 넣고, 공개 링크에는 올리지 않습니다.</span>
+          <button class="btn btn--sm" id="btnGoNames" type="button">이름 채우기</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ════════ 준비 체크리스트 ════════ -->
+  <section id="viewCheck" class="op-view">
+    <div class="chk-grid">
+      <section class="chk-main">
+        <div class="chk-head">
+          <h2>준비 순서</h2>
+          <span class="hint">끝난 일은 흐리게, 지금 할 일만 진하게 · 누르면 체크됩니다</span>
+        </div>
+        <ol class="tl" id="chkList"></ol>
+      </section>
+
+      <aside class="chk-side">
+        <div class="out" id="out1">
+          <div class="out-h"><span class="num">1</span><b>업무분장표</b><span class="st" id="o1st">진행 0%</span></div>
+          <div class="mini-bar"><i id="o1bar"></i></div>
+          <p class="desc" id="o1desc"></p>
+          <div class="out-f">
+            <button class="btn btn--sm btn--primary" data-go="duty" type="button">hwpx 만들기</button>
+            <button class="btn btn--sm" data-go="dutyA4" type="button">A4</button>
+          </div>
+        </div>
+        <div class="out" id="out2">
+          <div class="out-h"><span class="num">2</span><b>워크숍 자료</b><span class="st" id="o2st">대기</span></div>
+          <div class="mini-bar"><i id="o2bar"></i></div>
+          <p class="desc" id="o2desc"></p>
+          <div class="out-f">
+            <button class="btn btn--sm" data-go="ws" type="button">hwpx 만들기</button>
+            <button class="btn btn--sm" data-go="toc" type="button">목차</button>
+          </div>
+        </div>
+        <div class="out" id="out3">
+          <div class="out-h"><span class="num">3</span><b>학사일정 초안</b><span class="st" id="o3st">대기</span></div>
+          <div class="mini-bar"><i id="o3bar"></i></div>
+          <p class="desc" id="o3desc"></p>
+          <div class="out-f">
+            <button class="btn btn--sm" data-go="board" type="button">보드에 반영</button>
+            <button class="btn btn--sm" data-go="calA4" type="button">A4 1장</button>
+          </div>
+        </div>
+        <p class="chk-note">
+          <b>이름은 마지막에 한 번만.</b>
+          비어 있는 자리는 그대로 두고 3종을 먼저 뽑은 뒤, 한글 파일에서 채우거나 내 PC에서 CSV로만 넣습니다.
+        </p>
+        <div class="out out--next">
+          <div class="out-h"><span class="num">✓</span><b>이번 주 할 일</b><span class="st" id="oNextN">3</span></div>
+          <div class="next-list" id="oNext"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <footer class="op-foot">
+    <span>주례중학교 교무실 · 교무부장 전용</span>
+    <span>이름·인원·일정은 이 브라우저(localStorage)에만 저장됩니다 · 서버로 보내지 않습니다</span>
+    <span>2027학년도 신학기 틀 v1</span>
+  </footer>
+</main>
+
+<!-- ════════ A4 미리보기 / 목차 모달 ════════ -->
+<div class="modal" id="pvModal" hidden>
+  <div class="modal-back" data-close></div>
+  <div class="modal-card">
+    <div class="modal-h">
+      <h2 id="pvTitle">A4 미리보기</h2>
+      <div class="modal-r">
+        <button class="btn btn--sm btn--primary" id="btnPvPrint" type="button">인쇄 / PDF</button>
+        <button class="iconbtn" id="btnPvClose" type="button" aria-label="닫기" data-close>✕</button>
+      </div>
+    </div>
+    <div class="modal-body" id="pvBody"></div>
+  </div>
+</div>
+
+<!-- ════════ 토스트 ════════ -->
+<div class="toast" id="toast" hidden></div>
+
+<!-- ════════ 인쇄 영역 ════════ -->
+<div id="printArea" aria-hidden="true"></div>
+<div id="printStyle"></div>
+
+</div><!-- /app -->
+
+<script src="hwpx-base.js?v=20261217a"></script>
+<script src="openpkg-hwpx.js?v=20261217a"></script>
+<script src="openpkg.js?v=20261217a"></script>
+</body>
+</html>
