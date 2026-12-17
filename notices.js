@@ -172,32 +172,33 @@
     for (const ch of String(c)) h = (h * 31 + ch.charCodeAt(0)) % 360;
     return `--cs:hsl(${h} 80% 95%);--cc:hsl(${h} 55% 38%)`;
   }
-  function dateLabel(ds) {
-    const d = parseISO(ds);
-    return `${d.getMonth() + 1}.${d.getDate()}(${WD[d.getDay()]})`;
+  /* 게시 날짜 'YYYY-MM-DD' → 'YYYY.MM.DD.' (년·월·일 표시용) */
+  function ymdDot(ds) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ds || ""));
+    return m ? `${m[1]}.${m[2]}.${m[3]}.` : String(ds || "");
+  }
+  /* 공지 메타 표시용 — 게시일(년·월·일) + 올린 시각(HH:MM, createdAt) → '2026.12.17. 08:05' */
+  function stampLabel(n) {
+    const t = hhmm(n.createdAt);
+    return `${ymdDot(n.date)}${t ? " " + t : ""}`;
   }
   function catList() {
     const used = uniq(state.notices.map((n) => n.category));
     return PRESET.concat(used.filter((c) => PRESET.indexOf(c) < 0).sort((a, b) => a.localeCompare(b, "ko")));
   }
-  function recentDays(dateStr, days) {
-    const t = parseISO(todayISO());
-    const d = parseISO(dateStr);
-    const diff = (t - d) / 86400000;
-    return diff >= 0 && diff <= days;
-  }
 
-  /* 메인 공지판 = 오늘 공지 + 최근 10일 이내 긴급 핀 → 최대 4건.
-   * 어제 이전 공지는 메인에 남기지 않고 '지난 공지'에서만 본다. */
+  /* 메인 공지판 = 오늘 날짜(date) 공지 전부 → 최대 4건.
+   * 오늘 공지 중에서는 긴급을 위쪽에 먼저 두고, 어제 이전 공지는 일반·긴급 구분 없이
+   * 메인에 남기지 않고 '지난 공지'에서만 본다. */
   function boardList() {
     const today = todayISO();
-    const all = state.notices.slice().sort(byDateDesc);
-    const out = [];
-    const seen = new Set();
-    const push = (n) => { if (!seen.has(n.id)) { seen.add(n.id); out.push(n); } };
-    all.filter((n) => n.urgent && recentDays(n.date, 10)).forEach(push);
-    all.filter((n) => n.date === today).forEach(push);
-    return out.slice(0, 4);
+    return state.notices
+      .filter((n) => n.date === today)
+      .sort((a, b) => {
+        if (a.urgent !== b.urgent) return a.urgent ? -1 : 1;
+        return byDateDesc(a, b);
+      })
+      .slice(0, 4);
   }
 
   /* ── 쿨메신저 1줄 문구 ─────────────────────────────── */
@@ -271,9 +272,10 @@
 
   function urgentHTML(n) {
     const hasForm = !!(n.form && n.form.kind);
-    const time = hhmm(n.createdAt);
+    const stamp = stampLabel(n);
     const manage = canManage(n);
     const who = n.dept || n.author || "";
+    const meta = [who, stamp].filter(Boolean).join(" · ");
     const bits = [hasForm
       ? `<button type="button" class="btn-print is-plain" data-poster-form><span class="ic">🖨️</span> A4 포스터 인쇄</button>`
       : `<button type="button" class="btn-print" data-poster><span class="ic">🖨️</span> 1장 포스터 인쇄</button>`];
@@ -283,7 +285,7 @@
       <div class="u-top">
         <span class="tag tag--urgent">긴급</span>
         <span class="tag tag--on-urgent">${esc(n.category)}</span>
-        <span class="when">${esc(who)}${time ? " · " + esc(time) : ""}</span>
+        <span class="when">${esc(meta)}</span>
       </div>
       <h3>${esc(n.title)}</h3>
       <p>${esc(n.body)}</p>
@@ -299,7 +301,7 @@
       <button class="nrow-btn" type="button" data-toggle aria-expanded="${open ? "true" : "false"}">
         <span class="tag">${esc(n.category)}</span>
         <span class="rt">${esc(n.title)}</span>
-        <span class="rd">${esc(rangeLabelShort(n))}</span>
+        <span class="rd">${esc(stampLabel(n))}</span>
         <span class="chev">›</span>
       </button>
       ${open
@@ -331,7 +333,7 @@
     const today = todayISO();
     const todayCnt = state.notices.filter((n) => n.date === today).length;
     const cntEl = $("#nbTodayCnt");
-    if (cntEl) cntEl.textContent = todayCnt ? `오늘 ${todayCnt}건` : list.length ? `긴급 ${list.length}건` : "오늘 0건";
+    if (cntEl) cntEl.textContent = todayCnt ? `오늘 ${todayCnt}건` : "오늘 0건";
     const allCnt = $("#nbAllCnt");
     if (allCnt) allCnt.textContent = state.notices.length ? `(전체 ${state.notices.length}건)` : "";
     const add = $("#nbAddBtn");
@@ -407,7 +409,7 @@
         <span class="nb-cat" style="${catStyle(n.category)}">${esc(n.category)}</span>
         ${n.urgent ? '<span class="nb-urgent">긴급</span>' : ""}
         ${deptBadge(n)}
-        <span class="nb-date">${esc(n.date)}(${WD[parseISO(n.date).getDay()]})</span>
+        <span class="nb-date">${esc(stampLabel(n))}</span>
         ${n.author ? `<span class="nb-author">${esc(n.author)}</span>` : ""}
       </div>
       <div class="na-t">${esc(n.title)}</div>

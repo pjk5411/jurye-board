@@ -29,7 +29,7 @@
   --r-md:12px;
   --r-sm:9px;
   --shadow:0 1px 2px rgba(16,24,40,.04);
-  --fsx:1;               /* 글자 배율 — 가+ 에서 1.12로 키웁니다 */
+  --fsx:1;               /* 글자 배율 — 가+ 에서 1.28로 키웁니다 */
   --wrap:1180px;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
@@ -943,10 +943,10 @@ body.is-staff #nbCopyAll,body.is-staff #nbSync{display:none}
 
 /* ───────── 글자 크게 (가+) — 교무실 모니터에서 한눈에 읽히게 ───────── */
 /* 모든 탭·컴포넌트가 --fsx 배율 하나로 함께 커집니다.
-   기본 본문 16px → 17.9px, 보조·버튼·배지 13.5~14.2px → 15.1~15.9px, 제목 +12%.
+   기본 본문 16px → 20.5px, 보조·버튼·배지 13.5~14.2px → 17.3~18.2px, 제목 약 1.28배.
    A4 포스터(.pg)·인쇄물은 pt 단위라 영향받지 않고, 인쇄 시에는 --fsx를 1로 고정합니다. */
 body.big-text{
-  --fsx:1.12;
+  --fsx:1.28;
   --ink:#0A0F1E;
   --ink-2:#1D2939;
   --sub:#344054;
