@@ -324,7 +324,7 @@
     blocks.push({ text: "Ⅲ. 부서별 업무분장", role: "title" });
     blocks.push({ text: `${school} · ${year}학년도 · 부서 ${depts.length} · 업무 ${depts.reduce((n, d) => n + (d.rows || []).length, 0)}`, role: "small" });
     blocks.push({ type: "space", n: 1 });
-    blocks.push({ type: "table", header: true, widths: [15, 15, 11, 7, 52], aligns: ["c", "l", "c", "c", "l"], rows: dutyRows(data, withNames) });
+    blocks.push({ type: "table", header: true, pad: 130, widths: [15, 15, 11, 7, 52], aligns: ["c", "l", "c", "c", "l"], rows: dutyRows(data, withNames) });
     blocks.push({ type: "page" });
 
     /* Ⅳ 연간 학사일정 (6쪽) */
