@@ -878,7 +878,7 @@ table.sheet .chk-row td{background:#FCFCFD}
 .pg.v-md .pg-table tbody tr:nth-child(even) td{background:#F8FAFD}
 .pg.v-md .pg-table td.tt-n{font-weight:800;color:#16345F;background:transparent;word-break:keep-all;overflow-wrap:anywhere}
 .pg.v-md .pg-table td.tt-t{font-size:calc(11.5pt * var(--tfs));font-weight:750;white-space:nowrap;letter-spacing:-.2pt;font-variant-numeric:tabular-nums;padding-left:1.6mm;padding-right:1.6mm}
-.pg.v-md .pg-table.tt-exam td.tt-n{font-size:calc(10pt * var(--tfs))}
+.pg.v-md .pg-table.tt-exam td.tt-n{font-size:calc(10pt * var(--tfs));word-break:normal;overflow-wrap:anywhere}
 .pg.v-md .pg-table td.subj{font-size:calc(11pt * var(--tfs));font-weight:800;color:#12294B;white-space:nowrap;letter-spacing:-.2pt}
 .pg.v-md .pg-table td.rspan{text-align:left;padding-left:4.5mm;font-size:calc(10pt * var(--tfs));color:#48566B}
 .pg.v-md .pg-table td.rspan.note{text-align:center;padding-left:2.8mm;font-size:calc(9.5pt * var(--tfs));color:#5B6A82}
