@@ -795,6 +795,11 @@ table.sheet .chk-row td{background:#FCFCFD}
 .pg-table .w-who{width:26%}
 .pg-table .w-line{width:24%}
 .pg-table .w-ext{width:13%}
+.pg-table.pg-leave .w-role{width:16%}
+.pg-table.pg-leave .w-line{width:23%}
+.pg-table.pg-leave .w-say{width:21%}
+/* 복무 이름이 긴 줄(특별휴가·41조·자녀돌봄·육아시간)은 한 단계 작게 — 단어 중간에서 꺾이지 않게 */
+.pg .pg-table.pg-leave td.is-long,.pg.v-cl .pg-table.pg-leave td.tt-n.is-long,.pg.v-md .pg-table.pg-leave td.tt-n.is-long{font-size:calc(10.5pt * var(--tfs));word-break:keep-all;overflow-wrap:normal;line-height:1.36}
 .pg-table .w-kind{width:26%}
 .pg-table .w-hours{width:34%}
 .pg-table.tt-short .w-tt{width:35%}
@@ -846,8 +851,10 @@ table.sheet .chk-row td{background:#FCFCFD}
   font-size:calc(11pt * var(--tfs));line-height:1.6;font-weight:600;color:#262B33}
 .pg.v-cl .pg-note b{font-size:calc(10.5pt * var(--tfs));font-weight:800;letter-spacing:.1em;color:#111827;white-space:nowrap}
 .pg.v-cl .pg-note .nt{flex:1 1 auto;min-width:0;word-break:keep-all}
+.pg.v-cl .pg-note .nt b{font-size:inherit;letter-spacing:0;white-space:normal}
 .pg.v-cl .pg-note.is-line{flex:0 0 auto}
 .pg.v-cl .pg-note.warn{border-left-color:#14181F;background:#F7F5EF;color:#262B33}
+.pg.v-cl .pg-note.tight{margin-top:calc(4mm + var(--gp));padding:3.2mm 4.6mm}
 .pg.v-cl .pg-foot{padding-top:3mm;border-top:.5pt solid #B9BEC6;font-size:calc(8pt * var(--tfs));font-weight:650;color:#4B5563}
 
 /* ───────────────── 2안 · 모던 네이비 포인트형 ─────────────────
@@ -896,6 +903,7 @@ table.sheet .chk-row td{background:#FCFCFD}
 .pg.v-md .pg-note .nt b{background:none;color:inherit;padding:0;border-radius:0;font-size:inherit;letter-spacing:0;font-weight:800}
 .pg.v-md .pg-note.is-line{flex:0 0 auto}
 .pg.v-md .pg-note.warn{background:#FFF6EF;border-left-color:#C2410C;color:#7A2E0E}
+.pg.v-md .pg-note.tight{margin-top:calc(3.4mm + var(--gp));padding:3.2mm 4.4mm}
 .pg.v-md .pg-note.warn b{background:#C2410C;color:#fff}
 .pg.v-md .pg-foot{padding-top:3mm;border-top:.6pt solid var(--navy-line);font-size:calc(8pt * var(--tfs));font-weight:650;color:#6B7C93}
 
