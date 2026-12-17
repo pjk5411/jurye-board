@@ -754,44 +754,42 @@ table.sheet .chk-row td{background:#FCFCFD}
 /* A4 맞춤 측정용(화면 밖) — min-height를 풀고 '내용 높이'만 잰다 */
 #pgFitHost .pg{min-height:0 !important;box-shadow:none}
 
-/* A4 1장 = 190mm × 277mm (@page margin 10mm) — 화면 미리보기와 인쇄가 같은 mm 단위를 씁니다
-   --k : 글자·행 여백 자동 맞춤 계수. 포스터를 만들 때 JS(fitPoster)가 A4 1장에 꽉 차는 값을 계산해 넣습니다.
-         글자는 계수에 맞춰 커지되 상한(min)이 있어 행이 홀로 늘어나 텅 비는 일이 없습니다. */
+/* ── 스타일 전환 : 1안 공문 클래식 / 2안 모던 네이비 ── */
+.poster-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 10px}
+.poster-switch{display:inline-flex;gap:3px;padding:3px;border:1px solid #DDE1E8;border-radius:999px;background:#F2F4F7}
+.psw{appearance:none;border:0;background:transparent;border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;font-weight:700;color:#475467;display:inline-flex;align-items:center;gap:6px;cursor:pointer;line-height:1.2}
+.psw .psw-n{font-size:10.5px;font-weight:800;background:#E4E7EC;color:#475467;border-radius:999px;padding:1px 6px;letter-spacing:.02em}
+.psw:hover{color:#101828}
+.psw.is-on{background:#fff;color:#101828;box-shadow:0 1px 3px rgba(16,24,40,.16)}
+.psw.is-on .psw-n{background:#2F5FE0;color:#fff}
+.psw:focus-visible{outline:2px solid #2F5FE0;outline-offset:2px}
+.poster-style-hint{font-size:12px;font-weight:600;color:#667085}
+
+/* A4 1장 = 190mm × 277mm (@page margin 10mm) — 미리보기와 인쇄가 같은 mm를 씁니다.
+   바깥 여백은 스타일별로 mm 고정. 남는 세로는 아래(꼬리말 위)에 그대로 두고,
+   표 행 여백(--tp)·섹션 간격(--gp)·글자 배율(--tfs)만 조금씩 키워 리듬을 맞춥니다. */
 .pg{
   font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;
   color:#0F172A;font-size:11pt;line-height:1.42;background:#fff;
   width:190mm;min-height:277mm;display:flex;flex-direction:column;box-sizing:border-box;
   -webkit-print-color-adjust:exact;print-color-adjust:exact;
-  --k:1;
+  --tfs:1; --tp:4mm; --gp:0mm;
 }
 .pg *{box-sizing:border-box}
-.pg-head{flex:0 0 auto;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:2.8pt solid #101828;padding-bottom:2.6mm}
-.pg-school{font-size:calc(16pt * min(var(--k),1.12));font-weight:800;letter-spacing:-.5pt}
-.pg-year{font-size:calc(11pt * min(var(--k),1.12));font-weight:700;color:#475467}
+.pg-head{flex:0 0 auto;display:flex;align-items:flex-end;justify-content:space-between}
 .pg-bodywrap{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
-.pg-title{font-size:calc(26pt * min(var(--k),1.1));font-weight:800;letter-spacing:-1.2pt;line-height:1.14;margin:4.6mm 0 1.6mm}
-.pg-h2{font-size:calc(13pt * min(var(--k),1.25));font-weight:800;margin:3.4mm 0 1.4mm;letter-spacing:-.4pt}
-.pg-cat{align-self:flex-start;display:inline-block;font-size:calc(10pt * min(var(--k),1.2));font-weight:800;color:#fff;background:#101828;border-radius:3mm;padding:1mm 3.4mm;margin-top:5mm}
-.pg-sub{font-size:calc(12pt * min(var(--k),1.2));color:#344054;margin:0 0 3mm;font-weight:650}
-.pg-body{flex:1 1 auto;margin:3mm 0 0;font-size:calc(13.5pt * min(var(--k),1.45));line-height:1.72}
-.pg-body p{margin:0 0 3mm;word-break:keep-all}
-/* 상단 요약 배지 — 네 칸 모두 같은 테두리·같은 톤 */
-.pg-strip{flex:0 0 auto;display:flex;gap:2.6mm;margin:0 0 3.2mm}
-.pg-strip span{flex:1 1 0;min-width:0;border:1pt solid #D3D8E2;border-radius:2.4mm;padding:calc(2.4mm * min(var(--k),1.3)) 1.8mm;text-align:center;background:#F7F9FC;display:flex;flex-direction:column;justify-content:center;gap:.8mm}
-.pg-strip span i{font-style:normal;font-size:calc(10.5pt * min(var(--k),1.2));font-weight:750;color:#5A6474;letter-spacing:.02em}
-.pg-strip span b{font-size:calc(16pt * min(var(--k),1.15));font-weight:800;letter-spacing:-.6pt;color:#101828;white-space:nowrap}
-/* 본문 표 — 행은 내용에 맞는 자연 높이. 남는 세로는 아래 안내 카드가 받습니다 */
-.pg-main{flex:0 0 auto;display:flex;flex-direction:column;min-height:0;gap:2.6mm}
-.pg-main>.pg-table,.pg-main>.pg-roles{flex:0 0 auto}
+.pg-main{flex:0 0 auto;display:flex;flex-direction:column;min-height:0}
+.pg-tblbox{flex:0 0 auto}
 .pg-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0}
-.pg-table th,.pg-table td{border:.8pt solid #6E7686;padding:calc(2.3mm * var(--k)) 2.8mm;font-size:calc(13pt * min(var(--k),1.45));text-align:left;vertical-align:middle;line-height:1.34}
-.pg-table th{background:#E7EAF0;font-weight:800;font-size:calc(12pt * min(var(--k),1.3));text-align:center;letter-spacing:.01em}
-.pg-table td.tt-n{font-weight:800;text-align:center;background:#F3F5F9;white-space:normal;word-break:keep-all;line-height:1.24;font-size:calc(14.5pt * min(var(--k),1.45))}
-.pg-table td.tt-t{font-weight:750;font-size:calc(15pt * min(var(--k),1.08));text-align:center;white-space:nowrap;letter-spacing:-.2pt;font-variant-numeric:tabular-nums;padding-left:1.6mm;padding-right:1.6mm}
-.pg-table td.subj{text-align:center;font-size:calc(16pt * min(var(--k),1.2));font-weight:800;letter-spacing:-.4pt}
-.pg-table td.rspan{font-size:calc(12pt * min(var(--k),1.35));color:#344054;line-height:1.36}
-.pg-table td.rspan.note{font-size:calc(11.5pt * min(var(--k),1.3));color:#475467}
-.pg-table td.small{font-size:calc(11pt * min(var(--k),1.3));line-height:1.42}
+.pg-foot{flex:0 0 auto;margin-top:auto;display:flex;justify-content:space-between;align-items:center}
+.pg-emph{margin:4mm 0;padding:5mm;border:1.2pt solid #101828;border-radius:2mm;text-align:center;font-size:13pt;background:#F6F7FA}
+.pg-emph b{font-size:17pt;letter-spacing:-.6pt}
+.pg-line{margin:2.6mm 0 0;font-size:calc(11pt * var(--tfs));color:#475467}
+/* 요약 카드 4개 — 네 칸 모두 같은 테두리·같은 톤 (스타일별 색만 다름) */
+.pg-strip{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+.pg-strip span{display:block;min-width:0}
+.pg-strip span i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-strip span b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 열 너비 — 구분/시각이 좁아 글자가 답답하게 꺾이지 않도록 비율로 잡습니다 */
 .pg-table .w-role{width:22%}
 .pg-table .w-who{width:26%}
@@ -803,28 +801,103 @@ table.sheet .chk-row td{background:#FCFCFD}
 .pg-table.tt-short .w-time{width:65%}
 .pg-table.tt-short.has-note .w-tt{width:29%}
 .pg-table.tt-short.has-note .w-time{width:35%}
-.pg-table.tt-exam .w-tt{width:26%}
-.pg-table.tt-exam .w-time{width:24%}
+.pg-table.tt-exam .w-tt{width:30%}
+.pg-table.tt-exam .w-time{width:22%}
 .pg-table.tt-event .w-tt{width:25%}
 .pg-table.tt-event .w-time{width:26%}
-/* 행 색조 — 입실·OMR·휴식·프로그램을 시험 교시와 한눈에 구분 */
-.pg-table tr.k-ready td{background:#EAF1FF}
-.pg-table tr.k-ready td.tt-n{background:#DCE7FF}
-.pg-table tr.k-break td{background:#FFF6E6}
-.pg-table tr.k-break td.tt-n{background:#FCEACF}
-.pg-table tr.k-prog td{background:#EFFBF4}
-.pg-table tr.k-etc td{background:#F5F6F8}
-.pg-emph{margin:4mm 0;padding:5mm;border:1.2pt solid #101828;border-radius:2mm;text-align:center;font-size:13pt;background:#F6F7FA}
-.pg-emph b{font-size:17pt;letter-spacing:-.6pt}
-/* 하단 안내·유의 카드 — 크게, 남는 세로는 이 카드가 자연스럽게 받습니다 */
-.pg-note{flex:1 1 auto;min-height:24mm;display:flex;align-items:center;gap:2.6mm;border-left:5pt solid #2F5FE0;background:#EEF3FF;padding:calc(3.4mm * min(var(--k),1.25)) 4.6mm;font-size:calc(14pt * min(var(--k),1.55));line-height:1.5;margin:3mm 0 0;color:#182230;border-radius:0 2.6mm 2.6mm 0;font-weight:600}
-.pg-note b{color:#1F49C7;font-weight:850;margin:0;white-space:nowrap;font-size:calc(15pt * min(var(--k),1.4))}
-.pg-note .nt{flex:1 1 auto;min-width:0;word-break:keep-all}
-.pg-note.is-line{flex:0 0 auto}
-.pg-note.warn{border-left-color:#C2410C;background:#FFF6EF;color:#7A2E0E}
-.pg-note.warn b{color:#C2410C}
-.pg-line{margin:2.6mm 0 0;font-size:calc(11pt * min(var(--k),1.25));color:#475467}
-.pg-foot{flex:0 0 auto;margin-top:auto;padding-top:2.4mm;border-top:.8pt solid #98A2B3;display:flex;justify-content:space-between;font-size:calc(10.5pt * min(var(--k),1.15));font-weight:600;color:#475467;letter-spacing:.01em}
+
+/* ───────────────── 1안 · 공문 클래식형 ─────────────────
+   흑백 괘선 · 2단 괘선 헤더 · 베이지 점심행. 제목은 굵게(900) 진한 검정으로 또렷하게. */
+.pg.v-cl{padding:17mm 17mm 13mm}
+.pg.v-cl .pg-head{align-items:flex-end;border-bottom:1.2pt solid #14181F;padding-bottom:2.2mm;position:relative}
+.pg.v-cl .pg-head::after{content:"";position:absolute;left:0;right:0;bottom:-1.7mm;border-bottom:.5pt solid #8F959E}
+.pg.v-cl .pg-school{font-size:calc(12pt * var(--tfs));font-weight:800;letter-spacing:.13em;color:#111827;line-height:1.1}
+.pg.v-cl .pg-year{font-size:calc(8.5pt * var(--tfs));font-weight:700;letter-spacing:.09em;color:#3F4652}
+.pg.v-cl .pg-kicker{display:none}
+.pg.v-cl .pg-title{margin:calc(9.5mm + var(--gp)) 0 0;font-size:calc(25pt * var(--tfs));font-weight:900;letter-spacing:-.8pt;line-height:1.17;color:#111827}
+.pg.v-cl .pg-h2{font-size:calc(13pt * var(--tfs));font-weight:800;margin:3.4mm 0 1.4mm;letter-spacing:-.4pt}
+.pg.v-cl .pg-cat{display:inline-block;align-self:flex-start;font-size:calc(10pt * var(--tfs));font-weight:800;color:#fff;background:#14181F;border-radius:2mm;padding:1mm 3.2mm;margin-top:6mm}
+.pg.v-cl .pg-sub{margin:2.6mm 0 0;font-size:calc(10.5pt * var(--tfs));font-weight:600;color:#4B5563}
+.pg.v-cl .pg-body{flex:1 1 auto;margin:5mm 0 0;font-size:calc(13pt * var(--tfs));line-height:1.7;color:#1B2027}
+.pg.v-cl .pg-body p{margin:0 0 3mm;word-break:keep-all}
+.pg.v-cl .pg-strip{margin:calc(6mm + var(--gp)) 0 0;gap:0;background:#fff;
+  border:.7pt solid #A9AFB8;border-top:2pt solid #14181F}
+.pg.v-cl .pg-strip span{padding:calc(2.8mm * var(--tfs)) 3.2mm;text-align:left}
+.pg.v-cl .pg-strip span + span{border-left:.6pt solid #BCC1C9}
+.pg.v-cl .pg-strip i{font-size:calc(8.5pt * var(--tfs));font-weight:700;letter-spacing:.08em;color:#5B616B}
+.pg.v-cl .pg-strip b{margin-top:1.2mm;font-size:calc(13pt * var(--tfs));font-weight:800;letter-spacing:-.3pt;color:#111827}
+.pg.v-cl .pg-main{margin:calc(7mm + var(--gp)) 0 0;gap:6mm}
+.pg.v-cl .pg-bodywrap > .pg-tblbox{margin:calc(6.5mm + var(--gp)) 0 0}
+.pg.v-cl .pg-table{border-collapse:collapse}
+.pg.v-cl .pg-table th,.pg.v-cl .pg-table td{border:.7pt solid #7D838D;padding:var(--tp) 2.6mm;text-align:center;vertical-align:middle;line-height:1.3;font-size:calc(12pt * var(--tfs));color:#12151B}
+.pg.v-cl .pg-table th{background:#F1F1EE;font-size:calc(10pt * var(--tfs));font-weight:800;letter-spacing:.06em;padding:calc(3mm * var(--tfs)) 2mm}
+.pg.v-cl .pg-table td.tt-n{font-size:calc(12.5pt * var(--tfs));font-weight:800;background:transparent;word-break:keep-all;overflow-wrap:anywhere}
+.pg.v-cl .pg-table td.tt-t{font-size:calc(12.5pt * var(--tfs));font-weight:750;white-space:nowrap;letter-spacing:-.2pt;font-variant-numeric:tabular-nums;padding-left:1.6mm;padding-right:1.6mm}
+.pg.v-cl .pg-table td.subj{font-size:calc(11.5pt * var(--tfs));font-weight:800;white-space:nowrap;letter-spacing:-.2pt}
+.pg.v-cl .pg-table td.rspan{text-align:left;font-size:calc(10.5pt * var(--tfs));line-height:1.34;color:#374151}
+.pg.v-cl .pg-table td.rspan.note{text-align:center;font-size:calc(10.5pt * var(--tfs));color:#475467}
+.pg.v-cl .pg-table td.small{text-align:left;font-size:calc(10pt * var(--tfs));line-height:1.4;color:#374151}
+.pg.v-cl .pg-table tr.k-break td{background:#F8F3E8}
+.pg.v-cl .pg-table tr.k-ready td{background:#F3F5F8}
+.pg.v-cl .pg-table tr.k-prog td{background:#FBFBFA}
+.pg.v-cl .pg-table tr.k-etc td{background:#FAFAF9}
+.pg.v-cl .pg-note{margin:calc(8mm + var(--gp)) 0 0;border:.6pt solid #C6C1B5;border-left:3pt solid #14181F;background:#FBFAF6;
+  border-radius:0;padding:4.2mm 5mm;display:flex;gap:5mm;align-items:baseline;
+  font-size:calc(11pt * var(--tfs));line-height:1.6;font-weight:600;color:#262B33}
+.pg.v-cl .pg-note b{font-size:calc(10.5pt * var(--tfs));font-weight:800;letter-spacing:.1em;color:#111827;white-space:nowrap}
+.pg.v-cl .pg-note .nt{flex:1 1 auto;min-width:0;word-break:keep-all}
+.pg.v-cl .pg-note.is-line{flex:0 0 auto}
+.pg.v-cl .pg-note.warn{border-left-color:#14181F;background:#F7F5EF;color:#262B33}
+.pg.v-cl .pg-foot{padding-top:3mm;border-top:.5pt solid #B9BEC6;font-size:calc(8pt * var(--tfs));font-weight:650;color:#4B5563}
+
+/* ───────────────── 2안 · 모던 네이비 포인트형 ─────────────────
+   상단 네이비 바 · 둥근 요약 카드 · 지브라 표 · 네이비 칩 안내. */
+.pg.v-md{padding:14mm 15mm 12mm;--navy:#12325E;--navy2:#2F6BB8;--navy-soft:#F2F6FC;--navy-line:#D8E3F2}
+.pg.v-md .pg-head{align-items:center;background:var(--navy);color:#fff;border-radius:2.4mm;padding:4.2mm 5.6mm}
+.pg.v-md .pg-school{font-size:calc(11pt * var(--tfs));font-weight:800;letter-spacing:.15em;color:#fff;line-height:1.1}
+.pg.v-md .pg-year{font-size:calc(8pt * var(--tfs));font-weight:600;letter-spacing:.06em;color:#C9D8EE}
+.pg.v-md .pg-kicker{display:block;margin:calc(8.5mm + var(--gp)) 0 0;font-size:calc(8pt * var(--tfs));font-weight:800;letter-spacing:.16em;color:var(--navy2)}
+.pg.v-md .pg-title{margin:2.2mm 0 0;font-size:calc(24pt * var(--tfs));font-weight:900;letter-spacing:-1pt;line-height:1.16;color:#0F2D5C}
+.pg.v-md .pg-h2{font-size:calc(12pt * var(--tfs));font-weight:800;margin:3.4mm 0 1.4mm;color:var(--navy)}
+.pg.v-md .pg-cat{display:none}
+.pg.v-md .pg-sub{margin:2.8mm 0 0;font-size:calc(10pt * var(--tfs));font-weight:600;color:#566A86}
+.pg.v-md .pg-body{flex:1 1 auto;margin:5mm 0 0;font-size:calc(12pt * var(--tfs));line-height:1.7;color:#26374F}
+.pg.v-md .pg-body p{margin:0 0 3mm;word-break:keep-all}
+.pg.v-md .pg-strip{margin:calc(6.5mm + var(--gp)) 0 0;gap:3mm}
+.pg.v-md .pg-strip span{padding:3.2mm 3.6mm;background:var(--navy-soft);border:.7pt solid var(--navy-line);border-radius:2.6mm;text-align:left}
+.pg.v-md .pg-strip i{font-size:calc(8pt * var(--tfs));font-weight:700;letter-spacing:.05em;color:#5B7BA6}
+.pg.v-md .pg-strip b{margin-top:1.4mm;font-size:calc(12.5pt * var(--tfs));font-weight:800;letter-spacing:-.3pt;color:var(--navy)}
+.pg.v-md .pg-main{margin:calc(6.5mm + var(--gp)) 0 0;gap:5mm}
+.pg.v-md .pg-bodywrap > .pg-tblbox{margin:calc(6mm + var(--gp)) 0 0}
+.pg.v-md .pg-tblbox{border:.8pt solid var(--navy-line);border-radius:2.2mm;overflow:hidden}
+.pg.v-md .pg-table{border-collapse:collapse}
+.pg.v-md .pg-table th{background:#E8F0FA;color:var(--navy);font-size:calc(9pt * var(--tfs));font-weight:800;letter-spacing:.05em;
+  padding:calc(3mm * var(--tfs)) 2mm;text-align:center;border-bottom:1.2pt solid var(--navy)}
+.pg.v-md .pg-table td{padding:var(--tp) 2.8mm;font-size:calc(11pt * var(--tfs));text-align:center;color:#1C2B45;line-height:1.32;border-bottom:.6pt solid #E3E9F2}
+.pg.v-md .pg-table tr:last-child td{border-bottom:0}
+.pg.v-md .pg-table tbody tr:nth-child(even) td{background:#F8FAFD}
+.pg.v-md .pg-table td.tt-n{font-weight:800;color:#16345F;background:transparent;word-break:keep-all;overflow-wrap:anywhere}
+.pg.v-md .pg-table td.tt-t{font-size:calc(11.5pt * var(--tfs));font-weight:750;white-space:nowrap;letter-spacing:-.2pt;font-variant-numeric:tabular-nums;padding-left:1.6mm;padding-right:1.6mm}
+.pg.v-md .pg-table.tt-exam td.tt-n{font-size:calc(10pt * var(--tfs))}
+.pg.v-md .pg-table td.subj{font-size:calc(11pt * var(--tfs));font-weight:800;color:#12294B;white-space:nowrap;letter-spacing:-.2pt}
+.pg.v-md .pg-table td.rspan{text-align:left;padding-left:4.5mm;font-size:calc(10pt * var(--tfs));color:#48566B}
+.pg.v-md .pg-table td.rspan.note{text-align:center;padding-left:2.8mm;font-size:calc(9.5pt * var(--tfs));color:#5B6A82}
+.pg.v-md .pg-table td.small{text-align:left;padding-left:4.5mm;font-size:calc(9.5pt * var(--tfs));color:#48566B}
+.pg.v-md .pg-table tbody tr.k-break td{background:#FFF8EC}
+.pg.v-md .pg-table tbody tr.k-ready td{background:#F4F8FF}
+.pg.v-md .pg-table tbody tr.k-prog td{background:#FBFDFF}
+.pg.v-md .pg-table tbody tr.k-etc td{background:#FCFCFD}
+.pg.v-md .pg-note{margin:calc(6.5mm + var(--gp)) 0 0;background:var(--navy-soft);border:0;border-left:1.3mm solid var(--navy2);
+  border-radius:0 1.6mm 1.6mm 0;padding:4mm 4.8mm;display:flex;gap:3.4mm;align-items:baseline;
+  font-size:calc(10.5pt * var(--tfs));font-weight:600;line-height:1.6;color:#2C3A4E}
+.pg.v-md .pg-note b{flex:none;background:var(--navy);color:#fff;font-size:calc(8.5pt * var(--tfs));letter-spacing:.06em;
+  padding:1.2mm 2.6mm;border-radius:1mm;font-weight:800;white-space:nowrap}
+.pg.v-md .pg-note .nt{flex:1 1 auto;min-width:0;word-break:keep-all}
+.pg.v-md .pg-note .nt b{background:none;color:inherit;padding:0;border-radius:0;font-size:inherit;letter-spacing:0;font-weight:800}
+.pg.v-md .pg-note.is-line{flex:0 0 auto}
+.pg.v-md .pg-note.warn{background:#FFF6EF;border-left-color:#C2410C;color:#7A2E0E}
+.pg.v-md .pg-note.warn b{background:#C2410C;color:#fff}
+.pg.v-md .pg-foot{padding-top:3mm;border-top:.6pt solid var(--navy-line);font-size:calc(8pt * var(--tfs));font-weight:650;color:#6B7C93}
 
 /* ───────── 인쇄 ───────── */
 .print-area{display:none}
@@ -850,9 +923,10 @@ table.sheet .chk-row td{background:#FCFCFD}
   body.poster-mode{background:#fff}
   body.poster-mode .topbar,body.poster-mode .approval,body.poster-mode .page,body.poster-mode .modal,body.poster-mode .toast{display:none !important}
   body.poster-mode .print-area.poster{display:block !important;padding:0;margin:0}
-  /* A4 1장을 위아래 꽉 채운다 — 인쇄 여백 10mm 안쪽 190mm × 277mm */
+  /* A4 1장 = 인쇄 여백 10mm 안쪽 190mm × 277mm */
   .print-area.poster .pg{width:190mm;min-height:277mm;box-shadow:none;margin:0}
   .print-area.poster .pg-table tr,.print-area.poster .pg-emph,.print-area.poster .pg-note,.print-area.poster .pg-strip{page-break-inside:avoid}
+  .print-area.poster .pg-tblbox{break-inside:avoid}
 }
 
 /* 일반 교직원 화면에서는 운영용 버튼·배지를 숨깁니다 */

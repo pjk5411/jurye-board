@@ -82,6 +82,9 @@
     editingCollect: null,
     posterHTML: "",
     posterSrc: "",
+    posterBuild: null,          // 포스터를 다시 그리는 함수(스타일 전환 시 재사용)
+    posterStyle: "classic",     // 기본 = 1안 공문 클래식
+    posterOpts: null,
   };
   if (!state.slots.ext) state.slots.ext = {};
   if (!state.slots.links) state.slots.links = {};
@@ -243,11 +246,11 @@
     const n = rows.length;
     const examN = rows.filter((r) => isExamLike(r.k)).length;
     const lvl = n > 11 ? "long" : n > 8 ? "tight" : "ok";
-    const msg = lvl === "ok" ? "A4 1장에 맞춰 글자를 키워 꽉 채워 인쇄합니다."
-      : lvl === "tight" ? "행이 많아 글자를 조금 줄여 A4 1장에 꼭 맞춥니다."
+    const msg = lvl === "ok" ? "여백을 넉넉히 남기고 A4 1장에 맞춰 인쇄합니다."
+      : lvl === "tight" ? "행이 많아 행 높이를 조금 줄여 A4 1장에 맞춥니다."
         : "행이 많아 글자를 작게 해 A4 1장에 맞춥니다 — 글자가 작아 보이면 행을 줄여 주세요.";
     return {
-      html: `행 <b>${n}</b>개${type === "exam" ? ` · 시험 교시 <b>${examN}</b>교시` : ""} · ${esc(msg)}`,
+      html: `행 <b>${n}</b>개${type === "exam" ? ` · 시험 교시 <b>${examN}</b>교시` : ""} · ${esc(msg)}<br><span class="hint">스타일은 미리보기 창에서 <b>1안 공문 클래식 / 2안 모던 네이비</b>로 고를 수 있습니다.</span>`,
       cls: "tt-fit" + (lvl === "long" ? " is-warn" : lvl === "tight" ? " is-tight" : ""),
     };
   }
@@ -377,7 +380,7 @@
     if (act === "preview") {
       const form = readFormData(type, true);
       if (!form || form.error) { toast((form && form.error) || "미리 볼 내용이 없습니다."); return; }
-      openPoster(formPoster(form, deptFoot()), {
+      openPoster(() => formPoster(form, deptFoot()), {
         title: "🖨️ " + (FORM_KINDS[type] ? FORM_KINDS[type].name : "서식") + " A4 미리보기",
         hint: "지금 입력한 값 그대로 A4 1장에 맞춰 봅니다. [인쇄 / PDF 저장]으로 바로 인쇄할 수 있습니다.",
       });
@@ -643,13 +646,16 @@
 
   function page(inner, footDept, opts) {
     const o = opts || {};
-    const cls = "pg" + (o.fill ? " is-fill" : "");
+    const cls = "pg " + (posterStyle() === "modern" ? "v-md" : "v-cl") + (o.fill ? " is-fill" : "");
+    /* 표는 둥근 테두리 박스(.pg-tblbox)로 감싼다 — 2안 모던 네이비의 카드형 표, 1안은 그대로 괘선 표 */
+    const body = String(inner).replace(/<table class="pg-table([^"]*)">([\s\S]*?)<\/table>/g,
+      (m, c, rest) => `<div class="pg-tblbox"><table class="pg-table${c}">${rest}</table></div>`);
     return `<div class="${cls}">
       <div class="pg-head">
         <div class="pg-school">${esc(SCHOOL())}</div>
         <div class="pg-year">${esc(yearLabel())}</div>
       </div>
-      <div class="pg-bodywrap">${inner}</div>
+      <div class="pg-bodywrap">${body}</div>
       <div class="pg-foot">
         <span>${esc(footDept || "교무기획부")}</span>
         <span>출력 ${esc(todayISO())}</span>
@@ -657,9 +663,13 @@
     </div>`;
   }
 
-  /* A4 1장 자동 맞춤 — 글자·행 여백(--k)을 키워/줄여 277mm 한 장에 꽉 채운다.
-   * 행을 flex로 늘리지 않고, 글자와 여백만 조절하므로 칸 안이 텅 비지 않습니다. */
-  const PG_TARGET_PX = (277 - 1.2) * (96 / 25.4);   /* 190×277mm 인쇄 영역 — 2페이지로 넘어가지 않게 1.2mm 여유 */
+  /* A4 1장(190×277mm) 맞춤 — 바깥 여백은 스타일별로 mm 고정하고,
+   * 표 행 여백(--tp) → 섹션 간격(--gp) 순서로만 늘려 리듬을 맞춥니다.
+   * 그래도 남는 세로는 아래(꼬리말 위)에 그대로 두어 여백이 사라지지 않습니다.
+   * 넘칠 때는 --tp → 글자 배율(--tfs) 순서로 줄여 '꼭 1장'을 보장합니다. */
+  const PG_MM = 96 / 25.4;            /* 1mm = 3.7795px */
+  const PG_H_MM = 277;                /* 인쇄 여백 10mm 안쪽 높이 */
+  const PG_GAP_MM = 15;               /* 하단 안내 ↔ 꼬리말 목표 여백 */
 
   function fitHost() {
     let host = document.getElementById("pgFitHost");
@@ -673,32 +683,72 @@
     return host;
   }
 
-  /** 포스터 HTML을 A4 1장에 맞춰 --k를 계산해 넣은 HTML로 돌려준다 */
+  /** 포스터 HTML을 A4 1장에 맞춘 HTML로 돌려준다 (--tp · --gp · --tfs만 조정) */
   function fitPoster(html) {
     if (!html) return html;
     const host = fitHost();
     host.innerHTML = html;
     const pg = host.querySelector(".pg");
     if (!pg) { host.innerHTML = ""; return html; }
-    const fits = (k) => {
-      pg.style.setProperty("--k", String(Math.round(k * 1000) / 1000));
-      return pg.getBoundingClientRect().height <= PG_TARGET_PX + 0.6;
+    const modern = pg.classList.contains("v-md");
+    const baseTp = modern ? 3.4 : 3.9;     /* 표 행 여백 기본(mm) */
+    const capTp = modern ? 6.1 : 6.6;      /* 행이 홀로 늘어나 보이지 않는 상한 */
+    const rows = Math.max(1, pg.querySelectorAll("tbody tr").length);
+    const target = PG_H_MM - PG_GAP_MM;    /* 꼬리말 위 15mm는 비워 둔다 */
+    let tp = baseTp, gp = 0, tfs = 1;
+    const scale = () => Math.max(0.92, Math.min(1.18, 1 + (tp - baseTp) * 0.085));
+    const apply = () => {
+      pg.style.setProperty("--tp", tp.toFixed(2) + "mm");
+      pg.style.setProperty("--gp", gp.toFixed(2) + "mm");
+      pg.style.setProperty("--tfs", String(Math.round(tfs * 1000) / 1000));
     };
-    /* ① 들어가는 가장 큰 계수를 찾고(글자·여백이 함께 커짐) … */
-    let lo = 0.5, hi = 3.3, best = 0;
-    for (let i = 0; i < 14; i++) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) { best = mid; lo = mid; } else { hi = mid; }
+    const hmm = () => pg.getBoundingClientRect().height / PG_MM;
+    /* ① 행 여백 70% + 섹션 간격 30%로 목표 높이에 맞춘다 */
+    for (let i = 0; i < 5; i++) {
+      tfs = scale();
+      apply();
+      const diff = target - hmm();
+      if (Math.abs(diff) < 1) break;
+      const tpNew = Math.min(capTp, Math.max(2.4, tp + (diff * 0.7) / (2 * rows)));
+      const rest = diff - (tpNew - tp) * 2 * rows;
+      tp = tpNew;
+      gp = Math.max(0, Math.min(5.5, gp + rest / 4));
     }
-    if (!best) {
-      /* ② 그래도 넘치면(행이 아주 많으면) 계수를 낮춰 가며 한 장에 맞춘다 */
-      for (let k = 0.5; k >= 0.3; k -= 0.04) { if (fits(k)) { best = k; break; } }
-      if (!best) best = 0.3;
+    tfs = scale();
+    apply();
+    /* ② 행이 아주 많은 서식 — 넘치면 행 여백 → 글자 순서로 줄여 1장을 보장 */
+    for (let k = 0; k < 30 && hmm() > PG_H_MM - 2; k++) {
+      if (tp > 2.2) tp = Math.max(2.2, tp - 0.15);
+      else if (tfs > 0.72) tfs = Math.max(0.72, tfs - 0.02);
+      else { gp = 0; }
+      apply();
+      if (tp <= 2.2 && tfs <= 0.72) break;
     }
-    pg.style.setProperty("--k", String(Math.round(best * 1000) / 1000));
     const out = pg.outerHTML;
     host.innerHTML = "";
     return out;
+  }
+
+  /* ── 스타일 전환 (1안 공문 클래식 / 2안 모던 네이비) ── */
+  function posterStyle() { return state.posterStyle === "modern" ? "modern" : "classic"; }
+
+  function paintPosterStyle() {
+    $$("[data-pstyle]").forEach((b) => {
+      const on = b.dataset.pstyle === posterStyle();
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    const hint = $("#posterStyleHint");
+    if (hint) hint.textContent = posterStyle() === "modern"
+      ? "2안 모던 네이비 — 네이비 바 · 둥근 카드 · 지브라 표"
+      : "1안 공문 클래식 — 제목 굵게 · 괘선 중심 · 여백 넉넉";
+  }
+
+  function setPosterStyle(st) {
+    if (st !== "modern" && st !== "classic") return;
+    if (posterStyle() === st) return;
+    state.posterStyle = st;
+    paintPoster();
   }
 
   function ttStrip(parts) {
@@ -734,6 +784,7 @@
         </tr>`;
     }).join("");
     const inner = `
+      <div class="pg-kicker">시정 변경 안내</div>
       <h1 class="pg-title">단축수업 시정표</h1>
       <div class="pg-sub">${esc(rangeLabel(d.from, d.to))}${d.reason ? " · " + esc(d.reason) : ""}</div>
       ${rows.length ? ttStrip([
@@ -773,6 +824,7 @@
     const first = rows[0] || {};
     const last = rows[rows.length - 1] || {};
     const inner = `
+      <div class="pg-kicker">학사 일정 안내</div>
       <h1 class="pg-title">${esc(d.name || "정기고사")} 일정·과목표</h1>
       <div class="pg-sub">${realDays.length ? realDays.map((day) => esc(mdw(day.date))).join(" · ") : "시험 일정"}${d.preset && d.preset !== "custom" ? " · " + esc(presetLabel(d.preset)) : ""}</div>
       ${ttStrip([
@@ -804,6 +856,7 @@
       </tr>`).join("");
     const roleRows = (d.roles || []).map((r) => `<tr><td class="tt-n">${esc(r.role)}</td><td class="rspan">${esc(r.who)}</td><td class="rspan">${esc(r.where)}</td></tr>`).join("");
     const inner = `
+      <div class="pg-kicker">행사 운영 안내</div>
       <h1 class="pg-title">${esc(d.name || "교내 행사")} 당일 운영표</h1>
       <div class="pg-sub">${esc(rangeLabel(d.date, d.date))}${d.place ? " · " + esc(d.place) : ""}${d.target ? " · " + esc(d.target) : ""}</div>
       ${ttStrip([
@@ -830,6 +883,7 @@
   function posterNotice(n, footDept) {
     const paras = String(n.body || "").split(/\n+/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("");
     const inner = `
+      <div class="pg-kicker">${esc(n.category || "공지")}${n.urgent ? " · 긴급" : ""}</div>
       <div class="pg-cat">${esc(n.category || "공지")}${n.urgent ? " · 긴급" : ""}</div>
       <h1 class="pg-title">${esc(n.title)}</h1>
       <div class="pg-sub">${esc(mdw(n.date))}${n.dept && String(n.author || "").indexOf(n.dept) < 0 ? " · " + esc(n.dept) : ""}${n.author ? " · " + esc(n.author) : ""}</div>
@@ -848,8 +902,8 @@
 
   function openNoticePoster(n, mode) {
     const hasForm = !!(n.form && n.form.kind);
-    const html = mode === "form" && hasForm ? formPoster(n.form, n.dept) : posterNotice(n, n.dept);
-    openPoster(html, {
+    const build = () => (mode === "form" && hasForm ? formPoster(n.form, n.dept) : posterNotice(n, n.dept));
+    openPoster(build, {
       title: mode === "form" && hasForm ? "🖨️ 완성본 A4 인쇄 미리보기" : "🖨️ 1장 포스터 인쇄 미리보기",
       hint: mode === "form" && hasForm
         ? "공지 + 첨부 서식까지 채운 완성본입니다. 웹 UI 없이 이 한 장만 인쇄/PDF 저장됩니다."
@@ -857,15 +911,28 @@
     });
   }
 
-  function openPoster(html, opts) {
-    if (!html) { toast("인쇄할 내용이 없습니다."); return; }
-    state.posterSrc = html;
-    state.posterHTML = fitPoster(html);
+  /** 포스터 모달 열기 — build는 '지금 스타일로 다시 그리는 함수' (스타일 전환에 그대로 재사용) */
+  function openPoster(build, opts) {
+    const fn = typeof build === "function" ? build : function () { return build; };
+    if (!fn()) { toast("인쇄할 내용이 없습니다."); return; }
+    state.posterBuild = fn;
+    state.posterStyle = "classic";      /* 열 때마다 기본 = 1안 공문 클래식 */
     $("#posterTitle").textContent = (opts && opts.title) || "🖨️ A4 1장 인쇄 미리보기";
     $("#posterHint").textContent = (opts && opts.hint) || "웹 UI 없이 A4 한 장으로만 인쇄됩니다.";
-    const prev = $("#posterPreview");
-    prev.innerHTML = state.posterHTML;
     $("#modalPoster").hidden = false;
+    paintPosterStyle();
+    paintPoster();
+  }
+
+  /** 지금 스타일로 포스터를 다시 그려 미리보기에 바로 반영한다 */
+  function paintPoster() {
+    const prev = $("#posterPreview");
+    if (!prev || !state.posterBuild) return;
+    paintPosterStyle();
+    const html = state.posterBuild();
+    state.posterSrc = html;
+    state.posterHTML = fitPoster(html);
+    prev.innerHTML = state.posterHTML;
     fitPreview();
     /* 웹폰트가 준비된 뒤 높이가 조금 달라지므로 한 번 더 A4 1장에 맞춘다 */
     if (document.fonts && document.fonts.ready) {
@@ -896,9 +963,9 @@
 
   function printPoster() {
     const area = $("#printArea");
-    if (!area || !state.posterHTML) return;
+    if (!area || !state.posterBuild) return;
     area.className = "print-area poster";
-    area.innerHTML = fitPoster(state.posterHTML);
+    area.innerHTML = fitPoster(state.posterBuild());
     document.body.classList.add("poster-mode");
     const clear = () => document.body.classList.remove("poster-mode");
     window.removeEventListener("afterprint", clear);
@@ -921,6 +988,7 @@
 
   function posterLeaveGuide(footDept) {
     const inner = `
+      <div class="pg-kicker">상시 서식 · 복무</div>
       <h1 class="pg-title">나이스 복무 상신 1장 가이드</h1>
       <div class="pg-sub">연가 · 병가 · 공가 · 조퇴 · 외출 · 출장 — 결재라인과 사유 예시</div>
       <table class="pg-table">
@@ -929,7 +997,7 @@
       </table>
       <div class="pg-note"><b>공통 절차</b><span class="nt">① 나이스 → 복무 → 해당 복무 신청 ② 결재선은 위 표대로 ③ 사유는 “무엇 때문에”가 보이게 ④ 결재 완료 후 <b>승인 상태</b>를 꼭 확인</span></div>
       <div class="pg-note warn"><b>참고</b><span class="nt">※ 결재 단계·증빙 요건은 학교·교육청 복무 지침에 따라 달라질 수 있습니다. 최종 확인은 교무기획부 복무 담당에게 문의해 주세요.</span></div>
-      <div class="pg-line">교무기획부 · 내선(       )</div>`;
+      <div class="pg-line">교무기획부 · 내선( ____ )</div>`;
     return page(inner, footDept);
   }
 
@@ -950,6 +1018,7 @@
   function posterMapGuide(footDept) {
     const ext = state.slots.ext || {};
     const inner = `
+      <div class="pg-kicker">상시 서식 · 안내</div>
       <h1 class="pg-title">학교 배치도 · 공용 내선번호표</h1>
       <div class="pg-sub">공용 번호만 표기합니다 · 개인 휴대폰 번호·학생 명렬표는 넣지 않습니다</div>
       <table class="pg-table">
@@ -960,7 +1029,7 @@
         }).join("")}</tbody>
       </table>
       <div class="pg-note"><b>배치도 원본</b><span class="nt">내부 구글 드라이브 링크로만 공유합니다. ${state.slots.links && state.slots.links.drawing ? "대시보드 [서식함]에서 열 수 있습니다." : "(링크는 교무부장이 서식함에서 등록)"}</span></div>
-      <div class="pg-line">교무기획부 · 내선(       )</div>`;
+      <div class="pg-line">교무기획부 · 내선( ____ )</div>`;
     return page(inner, footDept);
   }
 
@@ -1699,6 +1768,8 @@
       /* 포스터 */
       if (t.closest("[data-pclose]")) { $("#modalPoster").hidden = true; return; }
       if (t.closest("#btnPosterPrint")) { printPoster(); return; }
+      const pst = t.closest("[data-pstyle]");
+      if (pst) { setPosterStyle(pst.dataset.pstyle); return; }
 
       /* 행 단위 타임테이블 편집기 (공지 작성 모달 안) */
       const ttBtn = t.closest("[data-tt-act]");
@@ -1722,7 +1793,7 @@
       const sample = t.closest("[data-fm-sample]");
       if (sample) {
         const kind = sample.dataset.fmSample;
-        openPoster(formPoster(SAMPLES[kind], "교무기획부"), {
+        openPoster(() => formPoster(SAMPLES[kind], "교무기획부"), {
           title: "🖨️ " + FORM_KINDS[kind].name + " 예시",
           hint: "예시 값으로 만든 포스터입니다. 실제 공지에 붙이면 입력한 값으로 인쇄됩니다.",
         });
@@ -1731,7 +1802,7 @@
       const guide = t.closest("[data-fm-guide]");
       if (guide) {
         const kind = guide.dataset.fmGuide;
-        openPoster(kind === "leave" ? posterLeaveGuide("교무기획부") : posterMapGuide("교무기획부"), {
+        openPoster(() => (kind === "leave" ? posterLeaveGuide("교무기획부") : posterMapGuide("교무기획부")), {
           title: kind === "leave" ? "🖨️ 나이스 복무 상신 가이드" : "🖨️ 학교 배치도 · 공용 내선번호표",
           hint: "상시 서식입니다. 언제든 같은 내용으로 A4 1장 인쇄할 수 있습니다.",
         });
@@ -1740,13 +1811,13 @@
       const pr = t.closest("[data-fm-print]");
       if (pr) {
         const kind = pr.dataset.fmPrint;
-        state.posterHTML = kind === "leave" ? posterLeaveGuide("교무기획부") : posterMapGuide("교무기획부");
+        state.posterBuild = () => (kind === "leave" ? posterLeaveGuide("교무기획부") : posterMapGuide("교무기획부"));
         printPoster();
         toast("인쇄 창을 열었습니다 — ‘PDF로 저장’을 고르면 파일이 됩니다.");
         return;
       }
-      if (t.closest("#fmPrintLeave")) { state.posterHTML = posterLeaveGuide("교무기획부"); printPoster(); return; }
-      if (t.closest("#fmPrintMap")) { state.posterHTML = posterMapGuide("교무기획부"); printPoster(); return; }
+      if (t.closest("#fmPrintLeave")) { state.posterBuild = () => posterLeaveGuide("교무기획부"); printPoster(); return; }
+      if (t.closest("#fmPrintMap")) { state.posterBuild = () => posterMapGuide("교무기획부"); printPoster(); return; }
       const linkBtn = t.closest("[data-fm-link]");
       if (linkBtn) {
         if (!isLeader()) { toast("링크 등록은 교무부장만 됩니다."); return; }
