@@ -18,7 +18,7 @@
     meta: { exam: "2027학년도 1학기 기말고사", grade: "1학년", subject: "과학" },
     plan: {
       grade: "1학년", subject: "과학",
-      specialValues: { "국어": 20, "영어": 10, "과학": 40 }
+      specialValues: { "국어": 25, "영어": 10, "과학": 50 }
     },
     autoSent: { analysis: "", action: "", gap: "" },
     lastReview: null, lastPlan: null, lastSent: null
