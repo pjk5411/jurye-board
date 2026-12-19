@@ -55,7 +55,7 @@
     var W = widths.map(function (w) { return Math.round(BODY_W * w / 100); });
     var small = opt.small !== false, bodyPr = small ? "2" : "1", headPr = small ? "8" : "10";
     var aligns = opt.aligns || widths.map(function () { return "l"; });
-    var perChar = small ? 1050 : 1200, lineH = small ? 1150 : 1450;
+    var perChar = small ? 1050 : 1200, lineH = small ? 1080 : 1380;
     var rowH = rows.map(function (r) {
       var need = 1;
       r.forEach(function (c, ci) {
@@ -63,7 +63,7 @@
         var n = String(c == null ? "" : c).split("\n").reduce(function (a, l) { return a + Math.max(1, Math.ceil((l.length || 1) / per)); }, 0);
         if (n > need) need = n;
       });
-      return need * lineH + 200;
+      return need * lineH + 140;
     });
     var total = rowH.reduce(function (a, b) { return a + b; }, 0);
     var trs = rows.map(function (r, ri) {
@@ -74,7 +74,7 @@
           '<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="' + W[ci] + '" textHeight="' + rowH[ri] + '" hasTextRef="0" hasNumRef="0">' +
           lines(c, head ? headPr : bodyPr, pp) + "</hp:subList>" +
           '<hp:cellAddr colAddr="' + ci + '" rowAddr="' + ri + '"/><hp:cellSpan colSpan="1" rowSpan="1"/>' +
-          '<hp:cellSz width="' + W[ci] + '" height="' + rowH[ri] + '"/><hp:cellMargin left="100" right="100" top="60" bottom="60"/></hp:tc>';
+          '<hp:cellSz width="' + W[ci] + '" height="' + rowH[ri] + '"/><hp:cellMargin left="100" right="100" top="40" bottom="40"/></hp:tc>';
       }).join("") + "</hp:tr>";
     }).join("");
     return '<hp:p paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">' +
@@ -154,7 +154,7 @@
     body += spacer(1);
     body += para("5. 학급별 편차", C.bold, P.left);
     body += lines(sent.gap, C.body, P.left);
-    body += spacer(2);
+    body += spacer(1);
     body += para("위와 같이 교과협의회를 실시하였습니다.", C.body, P.center);
     body += spacer(1);
     body += para((opt.date || "") + " · " + meta.author, C.body, P.center);
