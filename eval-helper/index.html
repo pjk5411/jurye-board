@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주례중 과정부 평가 도우미 — 평가계획·원안 검토 · 성적분석·교과협의록</title>
+<meta name="description" content="주례중학교 2027학년도 교육과정부용 평가계획·고사원안 검토와 성적분석·교과협의록(.hwpx) 생성 도우미. PC 브라우저 로컬 계산.">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap bar1">
+    <div class="brand">
+      <span class="crest">주</span>
+      <div>
+        <b>과정부 평가 도우미</b>
+        <span>주례중학교 · 2027학년도 교육과정부</span>
+      </div>
+    </div>
+    <div class="privacy" role="note">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      PC 로컬 계산 · 전송/저장 없음 · 이름 제외(번호·점수만)
+    </div>
+  </div>
+  <div class="wrap bar2">
+    <nav class="tabs" role="tablist" aria-label="기능 탭">
+      <button class="tab" id="tabPlan" role="tab" aria-selected="false" data-tab="plan" type="button"><span class="num">1</span>평가계획 · 원안 검토기</button>
+      <button class="tab is-on" id="tabGrade" role="tab" aria-selected="true" data-tab="grade" type="button"><span class="num">2</span>성적분석 · 교과협의록 생성기</button>
+    </nav>
+    <div class="hwpx" id="hwpxZone" title="학교 원본 .hwpx 양식을 끌어다 놓거나 클릭해 선택">
+      <span class="hwpx-ico">한</span>
+      <div class="hwpx-txt">
+        <b id="hwpxFile">표준 교과협의록 양식 사용 중</b>
+        <span id="hwpxSub">학교 원본 .hwpx 양식 업로드 · 끌어다 놓기 / 클릭</span>
+      </div>
+      <button class="btn btn--ghost" id="hwpxChange" type="button">변경</button>
+      <button class="btn btn--ghost" id="hwpxReset" type="button" hidden>초기화</button>
+      <input type="file" id="hwpxInput" accept=".hwpx,.hwp" hidden>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- 탭 ② 성적분석 · 교과협의록 -->
+  <section class="wrap" id="panelGrade" role="tabpanel" aria-labelledby="tabGrade">
+    <div class="grid">
+      <div class="col">
+        <div class="card">
+          <div class="card-h"><h2>성적분석</h2><span class="sub">붙여넣는 즉시 자동 계산</span></div>
+          <div class="kpi">
+            <div class="kpi-item"><span class="k-l">응시 인원</span><span class="k-v" id="kpiN">–</span></div>
+            <div class="kpi-item"><span class="k-l">전체 평균</span><span class="k-v acc" id="kpiMean">–</span></div>
+            <div class="kpi-item"><span class="k-l">표준편차</span><span class="k-v" id="kpiSd">–</span></div>
+          </div>
+          <div class="kpi-extra" id="kpiExtra"></div>
+          <div class="bands" id="bands"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>학급별 평균 · 편차</h2><span class="sub">전체 평균 대비</span></div>
+          <div class="classes" id="classes"></div>
+        </div>
+        <div class="card local">
+          <span class="local-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6z"/><path d="m8.5 12 2.4 2.4 4.6-4.8"/></svg></span>
+          <div><b>개인정보 제로 원칙</b><p>점수는 이 PC 브라우저 안에서만 계산하고 어디에도 보내지 않습니다. 이름은 받지 않고 반·번호·점수만 씁니다. 올린 원본 .hwpx 양식도 이 브라우저(IndexedDB)에만 남고, 상단 초기화 버튼으로 지울 수 있습니다.</p></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card">
+          <div class="card-h"><h2>나이스 점수 붙여넣기</h2><span class="chip">이름 없이 · 반 번호 점수</span></div>
+          <div class="meta-row">
+            <div class="field"><label for="inpExamName">시험명</label><div class="inp inp--sm"><input type="text" id="inpExamName" value="2027학년도 1학기 기말고사" spellcheck="false" aria-label="시험명"></div></div>
+            <div class="field"><label>학년</label>
+              <div class="seg" id="segExamGrade" role="group" aria-label="시험 학년">
+                <button type="button" data-v="1학년" class="is-on acc">1학년</button>
+                <button type="button" data-v="2학년">2학년</button>
+                <button type="button" data-v="3학년">3학년</button>
+              </div>
+            </div>
+            <div class="field"><label for="inpExamSubject">교과</label><div class="inp inp--sm"><input type="text" id="inpExamSubject" value="과학" spellcheck="false" aria-label="교과"></div></div>
+          </div>
+          <textarea id="scoreInput" rows="3" spellcheck="false" aria-label="나이스 점수 붙여넣기"></textarea>
+          <div class="paste-foot">
+            <span class="parse-ok" id="parseMsg">–</span>
+            <button class="linkbtn" id="btnSample" type="button">예시 점수 다시 넣기</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>교과협의록 문장 초안</h2><span class="sub">자동 작성 · 직접 고치기</span></div>
+          <label class="sent-lab" for="sentAnalysis">분석</label>
+          <textarea class="sent" id="sentAnalysis" rows="2" spellcheck="false"></textarea>
+          <label class="sent-lab" for="sentAction">지도 대책</label>
+          <textarea class="sent" id="sentAction" rows="2" spellcheck="false"></textarea>
+          <label class="sent-lab" for="sentGap">학급별 편차</label>
+          <textarea class="sent" id="sentGap" rows="2" spellcheck="false"></textarea>
+          <button class="btn btn--primary" id="btnDownload" type="button">원본 틀로 .hwpx 다운로드</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 탭 ① 평가계획 · 원안 검토 -->
+  <section class="wrap" id="panelPlan" role="tabpanel" aria-labelledby="tabPlan" hidden>
+    <div class="plan-grid">
+      <div class="col">
+        <div class="card">
+          <div class="card-h"><h2>평가계획 입력</h2><span class="sub">고치면 바로 다시 검증</span></div>
+
+          <div class="field">
+            <label>학년 · 교육과정</label>
+            <div class="grade-line">
+              <div class="seg" id="segGrade" role="group" aria-label="학년">
+                <button type="button" data-v="1학년" class="is-on acc">1학년</button>
+                <button type="button" data-v="2학년">2학년</button>
+                <button type="button" data-v="3학년">3학년</button>
+              </div>
+              <span class="grade-note">2027학년도 전 학년 2022 개정 고정</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>과목 <small>과목을 바꾸면 필수 기준 카드·검증이 바뀝니다</small></label>
+            <div class="subj-chips" id="subjChips" role="group" aria-label="과목 선택"></div>
+          </div>
+
+          <div class="field">
+            <label>반영비율 <small>지필 + 수행 = 100%</small></label>
+            <div class="row2">
+              <div class="inp"><span class="inp-lab">지필</span><input type="number" id="inpExam" value="65" min="0" max="100" step="1" aria-label="지필 비율"><span class="unit">%</span></div>
+              <div class="inp"><span class="inp-lab">수행</span><input type="number" id="inpPerf" value="35" min="0" max="100" step="1" aria-label="수행 비율"><span class="unit">%</span></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="inpEssay">지필 중 서·논술형 비율 <small id="essayHint">기준 40% 이상</small></label>
+            <div class="inp" style="max-width:190px"><input type="number" id="inpEssay" value="15" min="0" max="100" step="1" aria-label="서·논술형 비율"><span class="unit">%</span></div>
+          </div>
+
+          <div class="field">
+            <label for="inpCodes">성취기준 코드 <small id="codeHint">[9과01-01] 형식</small></label>
+            <div class="inp"><input type="text" id="inpCodes" value="[9과01-01], [9과01-02], [9과01-03]" spellcheck="false" aria-label="성취기준 코드"></div>
+          </div>
+
+          <div class="field">
+            <label for="inpAreas">수행평가 영역 <small>쉼표로 구분 · 수행만 산출 시 2개 이상</small></label>
+            <div class="inp"><input type="text" id="inpAreas" value="탐구 보고서, 실험 수행" spellcheck="false" aria-label="수행평가 영역"></div>
+          </div>
+
+          <div class="field">
+            <label>미제출자 기본점수 <small>평가계획서 ↔ 채점기준표 일치</small></label>
+            <div class="row2">
+              <div class="inp inp--sm"><span class="inp-lab">평가계획서</span><input type="number" id="inpDefPlan" value="30" min="0" max="100" step="1" aria-label="평가계획서 미제출자 점수"><span class="unit">점</span></div>
+              <div class="inp inp--sm"><span class="inp-lab">채점기준표</span><input type="number" id="inpDefRubric" value="30" min="0" max="100" step="1" aria-label="채점기준표 미제출자 점수"><span class="unit">점</span></div>
+            </div>
+          </div>
+
+          <div class="field" id="specialField">
+            <label for="inpSpecial"><span id="specialLabel">실험 관련 수행평가 비중</span> <small id="specialHint">기준 50% 이상</small></label>
+            <div class="inp" style="max-width:220px"><input type="number" id="inpSpecial" value="40" min="0" max="100" step="1" aria-label="과목별 수행평가 비중"><span class="unit">%</span></div>
+            <p class="field-note" id="specialNote"></p>
+          </div>
+          <p class="field-note" id="specialNone" hidden></p>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h2>고사원안 입력</h2><span class="sub">문항정보표 기준</span></div>
+          <div class="field">
+            <label>난이도 비율 <small>쉬움 : 보통 : 어려움 = 3 : 5 : 2</small></label>
+            <div class="diff-grid">
+              <div class="inp"><span class="inp-lab">쉬움</span><input type="number" id="inpDiffEasy" value="30" min="0" max="100" step="1" aria-label="쉬움 비율"><span class="unit">%</span></div>
+              <div class="inp"><span class="inp-lab">보통</span><input type="number" id="inpDiffNormal" value="50" min="0" max="100" step="1" aria-label="보통 비율"><span class="unit">%</span></div>
+              <div class="inp"><span class="inp-lab">어려움</span><input type="number" id="inpDiffHard" value="20" min="0" max="100" step="1" aria-label="어려움 비율"><span class="unit">%</span></div>
+            </div>
+            <div class="hint-line">
+              <p class="field-note">기준 30 · 50 · 20% (<b>±5%p 허용</b>) · 합계 100%</p>
+              <button class="linkbtn" id="btnRatioFromItems" type="button">문항표에서 채우기</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>배점별 난이도 <small>문항 수 입력 · 역배점 자동 확인</small></label>
+            <div class="items" id="diffItems">
+              <div class="item-head"><span>배점</span><span>쉬움</span><span>보통</span><span>어려움</span></div>
+            </div>
+            <p class="field-note">높은 배점은 <b>어려움</b>, 중간 배점은 <b>보통</b>, 낮은 배점은 <b>쉬움</b>으로 배치 · 2점 문항은 어려움에 넣지 않습니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="card">
+          <div class="card-h"><h2 id="criteriaTitle">과학과 적용 기준</h2><span class="sub">부산광역시교육청 2025 시행지침</span></div>
+          <ul class="criteria-list" id="criteriaList"></ul>
+          <p class="criteria-foot">근거: 부산광역시교육청 2025학년도 중학교 학업성적관리 시행지침(노션 첨부 원문) · 2027학년도 지침 공지 시 재확인 필요</p>
+        </div>
+
+        <div class="card">
+          <div class="rev-head">
+            <h2 class="rev-title">자동 검증 결과 <span id="revTotal">9항목</span></h2>
+            <div class="rev-score"><span class="big" id="revBig"><em>0</em> / 9 통과</span><span class="rev-badge bad" id="revBadge">–</span></div>
+          </div>
+          <div class="group-head" id="grpPlanHead"><b>평가계획 검토</b><span id="grpPlan">0 / 7</span></div>
+          <div class="checks" id="checksPlan"></div>
+          <div class="group-head" id="grpExamHead"><b>고사원안 검토</b><span id="grpExam">0 / 2</span></div>
+          <div class="checks" id="checksExam"></div>
+          <div class="rev-actions">
+            <button class="btn btn--primary" id="btnCopyGuide" type="button">걸린 항목 교사 안내 문구 복사</button>
+            <p class="note">수정 요청 메신저에 그대로 붙여넣는 초안</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="sample-data.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="engine.js"></script>
+<script src="hwpx-tpl.js"></script>
+<script src="hwpx-base.js"></script>
+<script src="hwpx-doc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
