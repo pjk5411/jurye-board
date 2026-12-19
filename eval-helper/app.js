@@ -222,7 +222,7 @@
     if (s.placeholders) p.push("{{}} " + s.placeholders);
     if (s.labels) p.push("라벨 " + s.labels);
     if (s.bands) p.push("구간표 " + s.bands);
-    if (s.classes) p.push("학급표 " + s.classes);
+    if (s.classes) p.push("학급 " + s.classes);
     return p.join(" · ");
   }
   function tryTemplateFill() {
@@ -235,7 +235,7 @@
       $("hwpxZone").classList.add("is-on");
       $("hwpxFile").textContent = state.template.name + " 적용됨";
       var r = tryTemplateFill();
-      if (r && r.ok && r.matched) $("hwpxSub").textContent = "원본 양식 자동 매칭 " + totalFill(r.stats) + "곳 (" + fillSummary(r.stats) + ")";
+      if (r && r.ok && r.matched) $("hwpxSub").textContent = "원본 양식 적용 — 자동 매칭 " + totalFill(r.stats) + "곳 (" + fillSummary(r.stats) + ")";
       else if (r && r.ok) $("hwpxSub").textContent = "자동 매칭 0곳 — 표준 교과협의록 양식으로 생성됩니다";
       else $("hwpxSub").textContent = "양식을 해석하지 못했습니다 — 표준 양식으로 생성됩니다";
       $("hwpxReset").hidden = false;
@@ -298,7 +298,7 @@
         if (r.ok && r.matched) {
           var fn = window.HWPDOC.filenameFor(state.template.name);
           saveBlob(r.blob, fn);
-          $("hwpxSub").textContent = "원본 양식 자동 매칭 " + totalFill(r.stats) + "곳 (" + fillSummary(r.stats) + ")";
+          $("hwpxSub").textContent = "원본 양식 적용 — 자동 매칭 " + totalFill(r.stats) + "곳 (" + fillSummary(r.stats) + ")";
           toast(fn + " 저장 시작 — 원본 양식 " + totalFill(r.stats) + "곳 치환 · 표·글씨체·결재란 유지");
           return;
         }
