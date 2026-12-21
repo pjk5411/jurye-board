@@ -346,3 +346,94 @@ textarea:focus{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px r
   .m-grid{grid-template-columns:1fr}
   .mc-sum{overflow-wrap:anywhere}
 }
+
+/* ═════════ 2026-12-21 실전 교차검증 개편 — 추가 스타일 ═════════ */
+.target-card .card-h{margin-bottom:8px}
+.target-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.field--inline{margin-bottom:0;display:flex;align-items:center;gap:8px;min-width:0}
+.field--inline > label{margin-bottom:0;white-space:nowrap}
+.target-note{font-size:15px;font-weight:800;color:var(--accent-d);background:var(--accent-soft);border-radius:999px;padding:4px 12px;white-space:nowrap}
+
+.matrix--cross .mrow--cross{grid-template-columns:minmax(0,1.05fr) auto minmax(0,1.25fr) minmax(0,1.35fr) 106px 34px;row-gap:4px}
+.mc-subj b{display:block;font-size:17px;font-weight:800;color:var(--ink);line-height:1.25}
+.mc-subj small{display:block;font-size:14px;font-weight:700;color:var(--muted)}
+.mc-docs{display:flex;flex-wrap:wrap;gap:4px}
+.dbadge{display:inline-block;font-size:14px;font-weight:800;padding:2px 8px;border-radius:8px;white-space:nowrap}
+.dbadge.ok{background:var(--green-soft);color:var(--green)}
+.dbadge.bad{background:#EEF1F6;color:var(--soft)}
+.mc-mini{display:flex;gap:4px;flex-wrap:wrap}
+.mini{font-size:14px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.mini.ok{background:var(--green-soft);color:var(--green)}
+.mini.bad{background:var(--red-soft);color:var(--red)}
+.mini.warn{background:var(--amber-soft);color:var(--amber)}
+.mrow--cross .mc-sum{display:block;grid-column:1 / -1;font-size:14.5px;font-weight:600;color:var(--muted);line-height:1.35}
+
+.mrow--exam{grid-template-columns:minmax(0,1.45fr) auto minmax(0,1.55fr) 106px 34px}
+.mrow--exam .mc-docs{display:flex;gap:4px;flex-wrap:wrap}
+
+.xtable-wrap{margin:2px 0 10px}
+.xtable{border:1.5px solid var(--line);border-radius:12px;overflow:hidden}
+.xrow{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr) minmax(0,1.3fr) 94px;gap:8px;padding:6px 10px;border-top:1px solid var(--line2);font-size:15px;font-weight:600;color:var(--ink2);line-height:1.35}
+.xrow:first-child{border-top:0}
+.xrow--head{background:#EEF2F8;font-size:14px;font-weight:800;color:var(--muted)}
+.xc-item{font-weight:800;color:var(--ink)}
+.xc-plan,.xc-detail{overflow-wrap:anywhere}
+.xc-verdict{text-align:right}
+.vtag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:14px;font-weight:800;white-space:nowrap}
+.vtag.ok{background:var(--green-soft);color:var(--green)}
+.vtag.bad{background:var(--red-soft);color:var(--red)}
+.vtag.warn{background:var(--amber-soft);color:var(--amber)}
+
+.filechips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
+.fchips-lab{font-size:14px;font-weight:800;color:var(--soft);white-space:nowrap}
+.fchip{font-size:14px;font-weight:600;background:#F5F7FB;border:1px solid var(--line2);border-radius:999px;padding:3px 11px;color:var(--ink2);max-width:100%;overflow-wrap:anywhere}
+.fchip b{font-weight:800;color:var(--accent-d)}
+.fchip.warn{background:var(--amber-soft);border-color:#F0C986;color:var(--amber)}
+
+.sumtable-wrap{max-width:100%}
+.sumtable{width:100%;border-collapse:collapse;font-size:15.5px}
+.sumtable th{background:#EEF2F8;color:var(--muted);font-weight:800;font-size:14.5px;padding:7px 8px;text-align:left;border-bottom:1.5px solid var(--line);line-height:1.25}
+.sumtable td{padding:7px 8px;border-bottom:1px solid var(--line2);font-weight:700;vertical-align:top;line-height:1.35;overflow-wrap:anywhere}
+.sumtable td:first-child{font-weight:800}
+.sumtable .stat{font-size:14px;padding:2px 10px}
+
+@media (max-width: 960px){
+  .matrix--cross .mrow--cross{grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+  .mrow--cross .mc-subj{grid-column:1/2;grid-row:1/2}
+  .mrow--cross .mc-del{grid-column:2/3;grid-row:1/2;justify-self:end}
+  .mrow--cross .mc-docs{grid-column:1/2;grid-row:2/3;align-self:center}
+  .mrow--cross .mc-stat{grid-column:2/3;grid-row:2/3;justify-self:end}
+  .mrow--cross .mc-ratio{grid-column:1 / -1;grid-row:auto;font-size:15px;color:var(--muted);font-weight:700}
+  .mrow--cross .mc-mini{grid-column:1 / -1;grid-row:auto}
+  .mrow--cross .mc-sum{grid-column:1 / -1;grid-row:auto}
+  .mrow--exam{grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+  .mrow--exam .mc-file{grid-column:1/2;grid-row:1/2}
+  .mrow--exam .mc-del{grid-column:2/3;grid-row:1/2;justify-self:end}
+  .mrow--exam .mc-docs{grid-column:1/2;grid-row:2/3}
+  .mrow--exam .mc-stat{grid-column:2/3;grid-row:2/3;justify-self:end}
+  .mrow--exam .mc-sum{grid-column:1 / -1;grid-row:auto}
+  .xrow{grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:7px 10px}
+  .xrow--head{display:none}
+  .xc-item{grid-column:1/2;grid-row:1/2;font-size:15px}
+  .xc-verdict{grid-column:2/3;grid-row:1/2}
+  .xc-plan,.xc-detail{grid-column:1 / -1;grid-row:auto;font-size:14.5px;color:var(--ink2);font-weight:600}
+  .xc-plan::before{content:attr(data-label) " · ";color:var(--soft);font-weight:800}
+  .xc-detail::before{content:attr(data-label) " · ";color:var(--soft);font-weight:800}
+  .sumtable thead{display:none}
+  .sumtable,.sumtable tbody,.sumtable tr,.sumtable td{display:block;width:100%}
+  .sumtable tr{border:1.5px solid var(--line2);border-radius:12px;padding:7px 11px;margin-top:8px;background:#FBFCFE}
+  .sumtable td{border:0;padding:3px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;font-size:15px;text-align:right}
+  .sumtable td::before{content:attr(data-label);font-size:14px;font-weight:800;color:var(--soft);white-space:nowrap;flex:0 0 auto;text-align:left}
+  .sumtable td:first-child{font-size:17px;justify-content:flex-start;text-align:left}
+  .sumtable td:first-child::before{display:none}
+  .field--inline{flex-wrap:wrap}
+  .target-note{white-space:normal}
+  .m-grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width: 420px){
+  .m-grid{grid-template-columns:1fr}
+  .xrow{grid-template-columns:minmax(0,1fr) auto}
+}
+
+.detail-sub{overflow-wrap:anywhere;word-break:break-all}
+.xc-plan,.xc-detail,.mc-ratio,.mc-sum,.fname,.mchip{overflow-wrap:anywhere}

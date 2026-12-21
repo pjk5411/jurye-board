@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>주례중 과정부 평가 도우미 — 평가계획·고사원안 검토 · 성적분석·교과협의록</title>
-<meta name="description" content="주례중학교 2027학년도 교육과정부용 평가계획·고사원안 일괄 검토와 성적분석·교과협의록(.hwpx) 생성 도우미. PC 브라우저 로컬 계산.">
+<title>주례중 과정부 평가 도우미 — 평가계획 교차검증 · 고사원안 검토 · 성적분석·교과협의록</title>
+<meta name="description" content="주례중학교 2027학년도 교육과정부용 평가계획·수행평가 세부계획 교차검증, 고사원안 4종 세트 검토, 성적분석·교과협의록(.hwpx) 생성 도우미. PC 브라우저 로컬 계산.">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -25,7 +25,7 @@
   </div>
   <div class="wrap bar2">
     <nav class="tabs" role="tablist" aria-label="기능 탭">
-      <button class="tab is-on" id="tabPlan" role="tab" aria-selected="true" data-tab="plan" type="button"><span class="num">1</span><span class="tab-label">평가계획 검토<small>3월 초</small></span></button>
+      <button class="tab is-on" id="tabPlan" role="tab" aria-selected="true" data-tab="plan" type="button"><span class="num">1</span><span class="tab-label">평가계획 교차검증<small>3월 초</small></span></button>
       <button class="tab" id="tabExam" role="tab" aria-selected="false" data-tab="exam" type="button"><span class="num">2</span><span class="tab-label">고사원안 검토<small>시험 2주 전</small></span></button>
       <button class="tab" id="tabGrade" role="tab" aria-selected="false" data-tab="grade" type="button"><span class="num">3</span><span class="tab-label">성적분석 · 교과협의록<small>시험 후</small></span></button>
     </nav>
@@ -34,48 +34,69 @@
 </header>
 
 <main>
-  <!-- ══════════ 탭 ① 평가계획 검토 (3월 초) ══════════ -->
+  <!-- ══════════ 탭 ① 평가계획 · 수행세부 교차검증 (3월 초) ══════════ -->
   <section class="wrap" id="panelPlan" role="tabpanel" aria-labelledby="tabPlan">
+    <div class="card target-card">
+      <div class="card-h"><h2>검토 기준</h2><span class="sub">학년도·학기를 고르면 올린 문서와 즉시 대조합니다</span></div>
+      <div class="target-row">
+        <div class="field field--inline"><label>학년도</label>
+          <div class="seg" id="segTargetYear" role="group" aria-label="검토 기준 학년도">
+            <button type="button" data-v="2025">2025학년도</button>
+            <button type="button" data-v="2026">2026학년도</button>
+            <button type="button" data-v="2027" class="is-on acc">2027학년도</button>
+          </div>
+        </div>
+        <div class="field field--inline"><label>학기</label>
+          <div class="seg" id="segTargetSem" role="group" aria-label="검토 기준 학기">
+            <button type="button" data-v="1학기" class="is-on acc">1학기</button>
+            <button type="button" data-v="2학기">2학기</button>
+          </div>
+        </div>
+        <span class="target-note" id="targetNote">기준: 2027학년도 1학기</span>
+      </div>
+    </div>
+
     <div class="card upload-card">
-      <div class="card-h"><h2>평가계획서 일괄 업로드</h2><span class="sub">3월 초 · 전 학년 · 전 과목 한꺼번에</span></div>
-      <div class="dropzone" id="planDrop" tabindex="0" role="button" aria-label="평가계획서 .hwpx 파일 선택">
+      <div class="card-h"><h2>평가계획서 · 수행평가 세부계획 일괄 업로드</h2><span class="sub">3월 초 · 전 학년 · 전 과목 한꺼번에</span></div>
+      <div class="dropzone" id="planDrop" tabindex="0" role="button" aria-label="평가계획서·수행평가 세부계획 .hwpx 파일 선택">
         <span class="dz-ico" aria-hidden="true">한</span>
         <div class="dz-txt">
-          <b>평가계획서 <em>.hwpx</em> 파일을 끌어다 놓거나 눌러서 여러 개 선택</b>
-          <span>전 학년·전 과목을 한 번에 올리면 7가지 기준으로 자동 점검합니다 · 옛 .hwp는 한글에서 .hwpx로 저장 후 · 브라우저 안에서만 분석</span>
+          <b>평가계획서 · 수행평가 세부계획 <em>.hwpx</em> 파일을 끌어다 놓거나 눌러서 여러 개 선택</b>
+          <span>파일 이름과 제목으로 학년·과목·학년도·문서종류를 자동 판별해 짝을 짓고, 실전 7대 항목으로 교차 점검합니다 · 옛 .hwp는 한글에서 .hwpx로 저장 후 · 브라우저 안에서만 분석</span>
         </div>
         <input type="file" id="planInput" accept=".hwpx,.hwp" multiple hidden>
       </div>
       <div class="drop-foot">
-        <div class="sum-chips" id="planChips"><span class="schip">총 <b>0</b>개</span><span class="schip ok">통과 <b>0</b></span><span class="schip bad">주의 <b>0</b></span><span class="schip warn">확인 필요 <b>0</b></span></div>
+        <div class="sum-chips" id="planChips"><span class="schip">과목·학년 <b>0</b>쌍</span><span class="schip ok">통과 <b>0</b></span><span class="schip bad">주의 <b>0</b></span><span class="schip warn">확인 필요 <b>0</b></span></div>
         <div class="drop-actions">
-          <button class="linkbtn" id="planSampleBtn" type="button">예시 파일 3개로 해 보기</button>
+          <button class="linkbtn" id="planSampleBtn" type="button">예시 파일로 해 보기</button>
           <button class="linkbtn" id="planClear" type="button">목록 비우기</button>
         </div>
       </div>
       <details class="criteria-fold">
-        <summary>자동 검증 7항목 보기</summary>
+        <summary>실전 7대 교차검증 항목 보기</summary>
         <ol class="crit-list">
-          <li><b>반영비율 합계 100%</b> — 지필 + 수행 = 100%</li>
-          <li><b>수행평가 40% 이상</b> — 한 학기 환산점 100점 중 40점 이상 의무 (시행지침 다.7)</li>
-          <li><b>수행 영역 2개 이상</b> — 수행평가만으로 산출할 때 최소 2개 영역 (다.11)</li>
-          <li><b>성취기준 코드 형식</b> — <code>[9과01-01]</code> 형식 · 과목 접두 일치 · 2027학년도 전 학년 2022 개정 고정</li>
-          <li><b>서·논술형 40% 이상</b> — 국어·수학·영어·사회(역사)·과학은 지필 만점의 40% 이상 의무 (나.1)</li>
-          <li><b>미제출자 기본점수 일치</b> — 평가계획서 ↔ 채점기준표 같은 점수</li>
-          <li><b>과목별 필수 기준</b> — 과학 실험 관련 수행 50% 이상 · 국어 한 학기 한 권 읽기 25% 이상 · 영어 듣기 25% 이내</li>
+          <li><b>① 학년도·학기·타학년 혼입</b> — 검토 기준(학년도·학기)과 문서 표기 대조, 다른 학년·학기·학년도 혼입, 평가계획↔세부계획 학년 불일치, 한 파일 혼재 감지</li>
+          <li><b>② 지필 횟수 예외 &amp; 비율 분기</b> — 자유학기제(1-1, 지필·비율 없음) / 지필 1회 학기(1-2·3-2 등: 지필 40% 이하 + 수행 60% 이상) / 지필 0회 과목(수행 100%·2영역 이상) / 일반(지필+수행=100%, 수행 ≥40%, 서·논술형 ≥40%)</li>
+          <li><b>③ 교과별 필수 비율</b> — 과학 실험 관련 수행 ≥ 수행의 50% · 국어 한 학기 한 권 읽기 ≥ 25% · 영어 영어듣기 ≤ 25%</li>
+          <li><b>④ 성취기준 일치 &amp; 2022 개정</b> — 평가계획↔세부계획 성취기준 코드 불일치·누락, 접두·형식 검사</li>
+          <li><b>⑤ 단계 수 ↔ 채점기준표 행</b> — 횟수(단계)·단계별 평가과제 개수와 채점기준표 단계 행 수 대조</li>
+          <li><b>⑥ 배점 합계 100점 &amp; 미제출자 기본점수</b> — 영역별 단계 배점 합 100점, 채점기준표 최하점 합계 = 본문 미제출 기본점수(예: 6점×5=30점)</li>
+          <li><b>⑦ 전 과목 「지필평가 및 수행평가 계획」 총괄표</b> — 교과·학년·학기별 지필/수행 영역(%)·점검상태 자동 생성 + CSV·복사</li>
         </ol>
       </details>
     </div>
 
     <div class="card" id="planMatrixCard" hidden>
       <div class="card-h">
-        <h2>일괄 검토 결과 <span class="cnt" id="planMatrixCnt"></span></h2>
+        <h2>교차 대조 표 <span class="cnt" id="planMatrixCnt"></span></h2>
         <div class="matrix-tools">
-          <span class="sub">행을 누르면 아래에 상세 검증이 열립니다</span>
+          <span class="sub">행을 누르면 아래에 7대 점검 상세가 열립니다</span>
           <button class="btn btn--copy" id="planCopyAll" type="button">전체 요약 복사</button>
         </div>
       </div>
-      <div class="matrix" id="planMatrix" role="table" aria-label="평가계획 일괄 검토 결과"></div>
+      <div class="matrix matrix--cross" id="planMatrix" role="table" aria-label="평가계획 교차 대조 표"></div>
+      <div class="filechips" id="planFiles" aria-label="업로드한 파일 분류"></div>
     </div>
 
     <div class="card detail" id="planDetail" hidden>
@@ -87,6 +108,10 @@
         <span class="rev-badge" id="planDetailBadge">–</span>
       </div>
       <div class="meta-strip" id="planMetaStrip"></div>
+      <div class="xtable-wrap">
+        <div class="pt-title">교차 대조 표 <small>평가계획서 ↔ 수행평가 세부계획</small></div>
+        <div class="xtable" id="planCross"></div>
+      </div>
       <div class="checks" id="planChecks"></div>
       <div class="rev-actions">
         <button class="btn btn--primary" id="btnPlanCopy" type="button">교사 안내 문구 복사</button>
@@ -95,67 +120,91 @@
       <div class="manual" id="planManual" hidden>
         <p class="manual-note">표 모양이 달라 자동으로 못 찾은 값이 있거나, 판독값을 고치고 싶을 때 여기서 직접 넣으면 바로 다시 검사합니다.</p>
         <div class="m-grid">
-          <div class="field"><label for="pmGrade">학년</label><div class="inp inp--sm"><select id="pmGrade" aria-label="학년"><option value="">학년 미상</option><option value="1학년">1학년</option><option value="2학년">2학년</option><option value="3학년">3학년</option></select></div></div>
+          <div class="field"><label for="pmYear">학년도</label><div class="inp inp--sm"><select id="pmYear"><option value="">표기 없음</option><option value="2025">2025학년도</option><option value="2026">2026학년도</option><option value="2027">2027학년도</option></select></div></div>
+          <div class="field"><label for="pmSemester">학기</label><div class="inp inp--sm"><select id="pmSemester"><option value="">표기 없음</option><option value="1학기">1학기</option><option value="2학기">2학기</option></select></div></div>
+          <div class="field"><label for="pmGrade">학년</label><div class="inp inp--sm"><select id="pmGrade"><option value="">학년 미상</option><option value="1학년">1학년</option><option value="2학년">2학년</option><option value="3학년">3학년</option></select></div></div>
           <div class="field"><label for="pmSubject">과목</label><div class="inp inp--sm"><select id="pmSubject" aria-label="과목"></select></div></div>
           <div class="field"><label for="pmExam">지필 비율</label><div class="inp inp--sm"><input type="number" id="pmExam" min="0" max="100" step="1" aria-label="지필 비율"><span class="unit">%</span></div></div>
           <div class="field"><label for="pmPerf">수행 비율</label><div class="inp inp--sm"><input type="number" id="pmPerf" min="0" max="100" step="1" aria-label="수행 비율"><span class="unit">%</span></div></div>
-          <div class="field"><label for="pmEssay">서·논술형 비율 <small id="pmEssayHint">지필 중</small></label><div class="inp inp--sm"><input type="number" id="pmEssay" min="0" max="100" step="1" aria-label="서·논술형 비율"><span class="unit">%</span></div></div>
-          <div class="field" id="pmSpecialField"><label for="pmSpecial"><span id="pmSpecialLabel">과목 특례 비중</span> <small id="pmSpecialHint"></small></label><div class="inp inp--sm"><input type="number" id="pmSpecial" min="0" max="100" step="1" aria-label="과목 특례 비중"><span class="unit">%</span></div></div>
-          <div class="field field--wide"><label for="pmCodes">성취기준 코드 <small id="pmCodeHint">[9과01-01] 형식 · 쉼표로 구분</small></label><div class="inp inp--sm"><input type="text" id="pmCodes" spellcheck="false" aria-label="성취기준 코드"></div></div>
-          <div class="field field--wide"><label for="pmAreas">수행평가 영역 <small>쉼표로 구분 · 수행만 산출 시 2개 이상</small></label><div class="inp inp--sm"><input type="text" id="pmAreas" spellcheck="false" aria-label="수행평가 영역"></div></div>
-          <div class="field"><label for="pmDefPlan">미제출자 기본점수 (계획서)</label><div class="inp inp--sm"><input type="number" id="pmDefPlan" min="0" max="100" step="1" aria-label="평가계획서 미제출자 점수"><span class="unit">점</span></div></div>
-          <div class="field"><label for="pmDefRubric">미제출자 기본점수 (채점기준표)</label><div class="inp inp--sm"><input type="number" id="pmDefRubric" min="0" max="100" step="1" aria-label="채점기준표 미제출자 점수"><span class="unit">점</span></div></div>
+          <div class="field"><label for="pmExamCount">지필 횟수</label><div class="inp inp--sm"><input type="number" id="pmExamCount" min="0" max="4" step="1" aria-label="지필 횟수"><span class="unit">회</span></div></div>
+          <div class="field"><label for="pmEssay">서·논술형 비율 <small>지필 중</small></label><div class="inp inp--sm"><input type="number" id="pmEssay" min="0" max="100" step="1" aria-label="서·논술형 비율"><span class="unit">%</span></div></div>
+          <div class="field"><label for="pmSpecial"><span id="pmSpecialLabel">과목 특례 비중</span></label><div class="inp inp--sm"><input type="number" id="pmSpecial" min="0" max="100" step="1" aria-label="과목 특례 비중"><span class="unit">%</span></div></div>
+          <div class="field field--wide"><label for="pmAreas">수행 영역 <small>이름:비중 형식 · 쉼표로 구분 (예: 탐구 보고서:20, 실험 수행:20)</small></label><div class="inp inp--sm"><input type="text" id="pmAreas" spellcheck="false" aria-label="수행 영역"></div></div>
+          <div class="field field--wide"><label for="pmPlanCodes">평가계획서 수행 성취기준 <small>[9과08-01] 형식 · 쉼표로 구분</small></label><div class="inp inp--sm"><input type="text" id="pmPlanCodes" spellcheck="false" aria-label="평가계획서 성취기준"></div></div>
+          <div class="field field--wide"><label for="pmDetailCodes">세부계획서 성취기준 <small>쉼표로 구분</small></label><div class="inp inp--sm"><input type="text" id="pmDetailCodes" spellcheck="false" aria-label="세부계획서 성취기준"></div></div>
+          <div class="field"><label for="pmStepsDecl">세부 단계 수 <small>영역별, 쉼표</small></label><div class="inp inp--sm"><input type="text" id="pmStepsDecl" spellcheck="false" aria-label="세부 단계 수"></div></div>
+          <div class="field"><label for="pmStepsRub">채점표 행 수 <small>영역별, 쉼표</small></label><div class="inp inp--sm"><input type="text" id="pmStepsRub" spellcheck="false" aria-label="채점표 행 수"></div></div>
+          <div class="field"><label for="pmPoints">영역별 배점 합 <small>쉼표</small></label><div class="inp inp--sm"><input type="text" id="pmPoints" spellcheck="false" aria-label="영역별 배점 합"></div></div>
+          <div class="field"><label for="pmDefStated">본문 미제출 기본점수</label><div class="inp inp--sm"><input type="number" id="pmDefStated" min="0" max="100" step="1" aria-label="본문 기본점수"><span class="unit">점</span></div></div>
+          <div class="field"><label for="pmDefRubric">채점표 최하점 합</label><div class="inp inp--sm"><input type="number" id="pmDefRubric" min="0" max="100" step="1" aria-label="채점표 최하점 합"><span class="unit">점</span></div></div>
         </div>
         <div class="manual-foot">
           <button class="btn btn--ghost" id="btnPlanRestore" type="button">자동 판독값으로 되돌리기</button>
         </div>
       </div>
     </div>
+
+    <div class="card" id="planSummaryCard" hidden>
+      <div class="card-h">
+        <h2>「지필평가 및 수행평가 계획」 총괄표 <span class="cnt" id="planSummaryCnt"></span></h2>
+        <div class="matrix-tools">
+          <span class="sub">교과·학년별 지필/수행 계획 한눈에</span>
+          <button class="btn btn--copy" id="planSummaryCsv" type="button">CSV 다운로드</button>
+          <button class="btn btn--copy" id="planSummaryCopy" type="button">표 복사</button>
+        </div>
+      </div>
+      <div class="sumtable-wrap"><table class="sumtable" id="planSummaryTable" aria-label="지필평가 및 수행평가 계획 총괄표"></table></div>
+    </div>
   </section>
 
-  <!-- ══════════ 탭 ② 고사원안 검토 (시험 2주 전) ══════════ -->
+  <!-- ══════════ 탭 ② 고사 원안 검토 (시험 2주 전) ══════════ -->
   <section class="wrap" id="panelExam" role="tabpanel" aria-labelledby="tabExam" hidden>
     <div class="card upload-card">
-      <div class="card-h"><h2>고사원안 일괄 업로드</h2><span class="sub">중간·기말고사 2주 전 · 이원목적분류표</span></div>
-      <div class="dropzone" id="examDrop" tabindex="0" role="button" aria-label="고사원안 .hwpx 파일 선택">
+      <div class="card-h"><h2>고사 원안 4종 세트 일괄 업로드</h2><span class="sub">중간·기말고사 2주 전 · 시험지·문항정보표·채점기준표·답안지</span></div>
+      <div class="dropzone" id="examDrop" tabindex="0" role="button" aria-label="고사 원안 .hwpx 파일 선택">
         <span class="dz-ico" aria-hidden="true">한</span>
         <div class="dz-txt">
-          <b>고사원안 · 이원목적분류표 <em>.hwpx</em> 파일을 끌어다 놓거나 눌러서 여러 개 선택</b>
-          <span>난이도(쉬움·보통·어려움)와 배점 열을 찾아 3:5:2 비율과 역배점을 자동 점검합니다 · 옛 .hwp는 한글에서 .hwpx로 저장 후</span>
+          <b>시험지 · 문항정보표(이원목적분류표) · 서답형 채점기준표 · 답안지 <em>.hwpx</em> 파일을 끌어다 놓거나 눌러서 여러 개 선택</b>
+          <span>파일 이름·내용으로 4종을 자동 분류해 세트로 묶고, 헤더·과목코드·서답형 40%·난이도 3:5:2·역배점·문항/보기 번호·발문·답지·표현 사전을 점검합니다 · 옛 .hwp는 한글에서 .hwpx로 저장 후</span>
         </div>
         <input type="file" id="examInput" accept=".hwpx,.hwp" multiple hidden>
       </div>
       <div class="drop-foot">
-        <div class="sum-chips" id="examChips"><span class="schip">총 <b>0</b>개</span><span class="schip ok">통과 <b>0</b></span><span class="schip bad">주의 <b>0</b></span><span class="schip warn">확인 필요 <b>0</b></span></div>
+        <div class="sum-chips" id="examChips"><span class="schip">세트 <b>0</b></span><span class="schip ok">통과 <b>0</b></span><span class="schip bad">주의 <b>0</b></span><span class="schip warn">확인 필요 <b>0</b></span></div>
         <div class="drop-actions">
-          <button class="linkbtn" id="examSampleBtn" type="button">예시 파일 3개로 해 보기</button>
+          <button class="linkbtn" id="examSampleBtn" type="button">예시 세트로 해 보기</button>
           <button class="linkbtn" id="examClear" type="button">목록 비우기</button>
         </div>
       </div>
       <details class="criteria-fold">
-        <summary>자동 검증 2항목 보기</summary>
+        <summary>고사 원안 7대 점검 항목 보기</summary>
         <ol class="crit-list">
-          <li><b>난이도 비율 3:5:2</b> — 쉬움 30% · 보통 50% · 어려움 20%, 허용 오차 ±5%p, 합계 100% (배점 합 기준)</li>
-          <li><b>역배점 금지</b> — 높은 배점은 어려움, 중간 배점은 보통, 낮은 배점은 쉬움 · 최저 배점(2점)은 어려움에 넣지 않음</li>
+          <li><b>① 4종 세트 헤더·코드 일치</b> — 과목코드(국어 01·사회 03·역사 04·수학 05·과학 06·영어 08) · 학년·과목명·고사명·시행일·교시·배점·하단 쪽수(1/8 형식)</li>
+          <li><b>② 서답형 40%·총점 100·부분점수</b> — 서답형 배점 합 ≥ 40%, 총점 100점, 문항정보표 비율(%) 합 100%, 채점기준표 단계별 부분점수 기준(★감사확인대상)</li>
+          <li><b>③ 난이도 3:5:2</b> — 쉬움 30%·보통 50%·어려움 20% (±5%p, 배점 합 기준)</li>
+          <li><b>④ 역배점 금지</b> — 최저 배점(2·3점 등)은 어려움 금지(오류) · 4·5점의 쉬움 배치는 경고 · 높은 배점=어려움 원칙</li>
+          <li><b>⑤ 문항·보기 번호</b> — 문항 번호 연번·누락·중복, 선택형 보기 ①~⑤ 순서, 서답형 소문항 연번</li>
+          <li><b>⑥ 발문·답지 규칙</b> — 부정형 비율 ≤ 20%·굵게 강조 경고, 발문 끝맺음(선택형 ~은?/~는?, 서답형 ~하시오.), &lt;보기&gt; 발문, 간접자료 없는 '다음 중', 답지 앞머리 반복·길이 오름차순, 정답 번호 분포</li>
+          <li><b>⑦ 틀리기 쉬운 표현·실명/상표</b> — 다음중·우 글·잘못 된·적당한 것은·알맞는·바르지 못한·무엇인가?·올바른 것은? 등 + 학생 실명·특정 상표/회사/신문사 경고</li>
         </ol>
       </details>
     </div>
 
     <div class="card" id="examMatrixCard" hidden>
       <div class="card-h">
-        <h2>일괄 검토 결과 <span class="cnt" id="examMatrixCnt"></span></h2>
+        <h2>4종 세트 검토 결과 <span class="cnt" id="examMatrixCnt"></span></h2>
         <div class="matrix-tools">
-          <span class="sub">행을 누르면 아래에 상세 검증이 열립니다</span>
+          <span class="sub">행을 누르면 아래에 7대 점검 상세가 열립니다</span>
           <button class="btn btn--copy" id="examCopyAll" type="button">전체 요약 복사</button>
         </div>
       </div>
-      <div class="matrix" id="examMatrix" role="table" aria-label="고사원안 일괄 검토 결과"></div>
+      <div class="matrix" id="examMatrix" role="table" aria-label="고사 원안 세트 검토 결과"></div>
     </div>
 
     <div class="card detail" id="examDetail" hidden>
       <div class="detail-head">
         <div class="detail-titles">
-          <div class="detail-title" id="examDetailTitle">파일명</div>
+          <div class="detail-title" id="examDetailTitle">세트명</div>
           <div class="detail-sub" id="examDetailSub">학년 과목 · 시험명</div>
         </div>
         <span class="rev-badge" id="examDetailBadge">–</span>
@@ -185,7 +234,7 @@
           <div class="items" id="xmItems">
             <div class="item-head"><span>배점</span><span>쉬움</span><span>보통</span><span>어려움</span></div>
           </div>
-          <p class="field-note">높은 배점은 <b>어려움</b>, 중간 배점은 <b>보통</b>, 낮은 배점은 <b>쉬움</b>으로 배치 · 2점 문항은 어려움에 넣지 않습니다.</p>
+          <p class="field-note">높은 배점은 <b>어려움</b>, 중간 배점은 <b>보통</b>, 낮은 배점은 <b>쉬움</b>으로 배치 · 최저 배점(2·3점 등)은 어려움에 넣지 않습니다.</p>
         </div>
         <div class="manual-foot">
           <button class="btn btn--ghost" id="btnExamRestore" type="button">자동 판독값으로 되돌리기</button>

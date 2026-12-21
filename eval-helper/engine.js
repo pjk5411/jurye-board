@@ -50,8 +50,12 @@
     { id: "음악", code: ["9음"], essay: false, note: "체육·음악·미술은 성취도만 산출" },
     { id: "미술", code: ["9미"], essay: false, note: "체육·음악·미술은 성취도만 산출" },
     { id: "진로와 직업", code: ["9진"], essay: false },
+    { id: "시사토론", code: ["9시"], essay: false },
+    { id: "한문", code: ["9한"], essay: false },
     { id: "기타", code: null, essay: false }
   ];
+  /* 지필평가 없이 수행평가만으로 산출하는 과목(수행 100%·최소 2개 영역 이상) */
+  var NO_EXAM_SUBJECTS = ["도덕", "기술·가정", "정보", "체육", "음악", "미술", "시사토론", "진로와 직업"];
   var ALL_PREFIXES = [];
   SUBJECTS.forEach(function (s) { (s.code || []).forEach(function (c) { if (ALL_PREFIXES.indexOf(c) < 0) ALL_PREFIXES.push(c); }); });
 
@@ -557,7 +561,7 @@
   }
 
   global.ENGINE = {
-    META: META, SRC: SRC, SUBJECTS: SUBJECTS, getSubject: getSubject, sampleCodes: sampleCodes, subjectCard: subjectCard,
+    META: META, SRC: SRC, SUBJECTS: SUBJECTS, NO_EXAM_SUBJECTS: NO_EXAM_SUBJECTS, getSubject: getSubject, sampleCodes: sampleCodes, subjectCard: subjectCard,
     sampleText: sampleText, parseScores: parseScores, computeStats: computeStats,
     buildSentences: buildSentences, templateValues: templateValues,
     reviewPlan: reviewPlan, guidanceText: guidanceText, ratioFromItems: ratioFromItems,

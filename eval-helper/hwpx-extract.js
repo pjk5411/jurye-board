@@ -1,7 +1,13 @@
 /* 주례중학교 과정부 평가 도우미 — .hwpx 문서 추출기 (브라우저 로컬 전용)
  *  · JSZip으로 .hwpx(OWPML ZIP)를 열어 Contents/section*.xml의 문단과 표를 꺼냅니다.
  *  · 파일은 이 브라우저 안에서만 읽고 어디에도 보내거나 저장하지 않습니다.
- *  · 반환: { paragraphs:[문단글], tables:[{ rows, cols, cells, grid, rowCells, rowTexts, cellAt }], lines:[...], text }
+ *  · 반환:
+ *      paragraphs : 본문 문단 글(표 안 제외)
+ *      tables     : [{ rows, cols, cells, grid, rowCells, rowTexts, cellAt }]
+ *      blocks     : 문서 순서대로 [{ type:"p", text, runs:[{t,bold}], boldText } | { type:"tbl", table:index }]
+ *      lines/text : 문단 + 표 행 글(검색용)
+ *  · 문단 안의 <hp:lineBreak/> 는 줄바꿈으로 살립니다(시험지 선택지 ①②③④⑤ 줄 분리 등).
+ *  · 굵게(header.xml의 <hh:charPr><hh:bold/>) 도 charPrIDRef로 판별해 runs.bold로 넘깁니다.
  */
 (function (global) {
   "use strict";
@@ -17,18 +23,6 @@
     for (var i = 0; i < ts.length; i++) s += (ts[i].textContent || "");
     return s;
   }
-  function paraOwnText(p) {
-    var s = "";
-    (function walk(el) {
-      for (var n = el.firstChild; n; n = n.nextSibling) {
-        if (n.nodeType !== 1) continue;
-        if (n.localName === "tbl") continue;
-        if (n.localName === "t") s += (n.textContent || "");
-        else walk(n);
-      }
-    })(p);
-    return s.replace(/\u00a0/g, " ").trim();
-  }
   function inCell(node) {
     for (var up = node.parentNode; up; up = up.parentNode) if (up.localName === "tc") return true;
     return false;
@@ -39,16 +33,50 @@
     if (doc.getElementsByTagName("parsererror").length) return null;
     return doc;
   }
+  function normText(s) { return String(s == null ? "" : s).replace(/\u00a0/g, " "); }
+
+  /* 문단의 run별 글과 굵게 여부. 표(tbl) 안은 건너뜁니다. */
+  function paraData(p, boldIds) {
+    var runs = [];
+    (function walk(el, bold) {
+      for (var n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType !== 1) continue;
+        var ln = n.localName;
+        if (ln === "tbl") continue;
+        if (ln === "run") {
+          var ref = n.getAttribute("charPrIDRef") || "";
+          var b = !!(boldIds && boldIds[ref]);
+          walk(n, b);
+        } else if (ln === "t") {
+          var t = normText(n.textContent || "");
+          if (t) runs.push({ t: t, bold: !!bold });
+        } else if (ln === "lineBreak") {
+          runs.push({ t: "\n", bold: false });
+        } else if (ln === "tab") {
+          runs.push({ t: " ", bold: false });
+        } else if (ln === "p" || ln === "subList" || ln === "span" || ln === "markpenBegin" || ln === "markpenEnd" || ln === "titleMark" || ln === "secPr" || ln === "ctrl") {
+          walk(n, bold);
+        } else {
+          walk(n, bold);
+        }
+      }
+    })(p, false);
+    // 글자열 정리: 양끝 공백/줄바꿈 제거, 빈 줄 정리
+    var text = runs.map(function (r) { return r.t; }).join("");
+    text = text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    var boldText = runs.filter(function (r) { return r.bold; }).map(function (r) { return r.t; }).join("");
+    return { text: text, runs: runs, boldText: boldText };
+  }
   function cellText(tc) {
     var out = [];
     kids(tc, "subList").forEach(function (sl) {
       kids(sl, "p").forEach(function (p) {
-        var t = textOf(p).replace(/\u00a0/g, " ").trim();
+        var t = normText(textOf(p)).trim();
         if (t) out.push(t);
       });
     });
     if (!out.length) {
-      var t2 = textOf(tc).replace(/\u00a0/g, " ").trim();
+      var t2 = normText(textOf(tc)).trim();
       if (t2) out.push(t2);
     }
     return out.join("\n");
@@ -90,6 +118,17 @@
     };
   }
 
+  /* header.xml 의 글자 모양(charPr)에서 굵게 여부 읽기 */
+  function boldCharIds(xml) {
+    var out = {};
+    if (!xml) return out;
+    var re = /<hh:charPr\b[^>]*\bid="(\d+)"[^>]*>([\s\S]*?)<\/hh:charPr>/g, m;
+    while ((m = re.exec(xml))) {
+      if (/<hh:bold\s*\/>/.test(m[2]) && !/<hh:bold\s+type="NONE"/.test(m[2])) out[m[1]] = 1;
+    }
+    return out;
+  }
+
   async function load(arrayBuffer) {
     if (!global.JSZip) throw new Error("JSZip을 불러오지 못했습니다");
     var zip = await global.JSZip.loadAsync(arrayBuffer);
@@ -97,26 +136,75 @@
     var secNames = names.filter(function (n) { return /^Contents\/section\d+\.xml$/.test(n); })
       .sort(function (a, b) { return parseInt(a.match(/(\d+)\.xml$/)[1], 10) - parseInt(b.match(/(\d+)\.xml$/)[1], 10); });
     if (!secNames.length) throw new Error("한글 .hwpx 파일이 아닙니다 (Contents/section0.xml 없음)");
-    var paragraphs = [], tables = [], lines = [];
+    var boldIds = {};
+    if (zip.file("Contents/header.xml")) {
+      try { boldIds = boldCharIds(await zip.file("Contents/header.xml").async("string")); } catch (e) { boldIds = {}; }
+    }
+    var paragraphs = [], tables = [], lines = [], blocks = [];
     for (var si = 0; si < secNames.length; si++) {
       var xml = await zip.file(secNames[si]).async("string");
       var doc = parseXml(xml);
       if (!doc) continue;
-      var ps = doc.getElementsByTagNameNS(HP_NS, "p");
-      for (var pi = 0; pi < ps.length; pi++) {
-        var p = ps[pi];
-        if (inCell(p)) continue;
-        var pt = paraOwnText(p);
-        if (pt) { paragraphs.push(pt); lines.push(pt); }
+      var root = doc.documentElement;
+      // 최상위(표 안이 아닌) 문단을 문서 순서대로
+      var top = [];
+      (function collect(el) {
+        for (var n = el.firstChild; n; n = n.nextSibling) {
+          if (n.nodeType !== 1) continue;
+          if (n.localName === "p") top.push(n);
+          else if (n.localName === "sec" || n.localName === "subList" || n.localName === "body") collect(n);
+        }
+      })(root);
+      // p 안에 표가 들어 있는 경우까지: 문서 순서대로 모든 p(표 안 제외)와 tbl 등장 순서를 만들기
+      var tl = doc.getElementsByTagNameNS(HP_NS, "tbl");
+      var tblList = [];
+      for (var ti = 0; ti < tl.length; ti++) tblList.push(tl[ti]);
+      // 표 모델 먼저 구축
+      var tmodels = tblList.map(function (t, i) { return tableModel(t, tables.length + i); });
+      var usedTbl = 0;
+      // 최상위 문단과 그 안의 표를 순서대로
+      top.forEach(function (p) {
+        var pd = paraData(p, boldIds);
+        var hasTbl = false;
+        (function findTbl(el) {
+          for (var n = el.firstChild; n; n = n.nextSibling) {
+            if (n.nodeType !== 1) continue;
+            if (n.localName === "tbl") hasTbl = true;
+            else if (n.localName !== "tc") findTbl(n);
+          }
+        })(p);
+        if (pd.text) {
+          paragraphs.push(pd.text); lines.push(pd.text);
+          blocks.push({ type: "p", text: pd.text, runs: pd.runs, boldText: pd.boldText });
+          for (var li = 0; li < pd.text.length; li++) { /* noop */ }
+          // 문단 글 줄 단위도 lines에
+        }
+        if (hasTbl) {
+          (function walkTbl(el) {
+            for (var n = el.firstChild; n; n = n.nextSibling) {
+              if (n.nodeType !== 1) continue;
+              if (n.localName === "tbl") {
+                var tm = tmodels[usedTbl++];
+                if (tm) { tables.push(tm); blocks.push({ type: "tbl", table: tm.index }); }
+              } else if (n.localName !== "tc") walkTbl(n);
+            }
+          })(p);
+        }
+      });
+      // 혹시 최상위 수집에서 빠진 표(구조가 특이한 경우) 보정
+      while (usedTbl < tmodels.length) {
+        var tm2 = tmodels[usedTbl++];
+        tables.push(tm2); blocks.push({ type: "tbl", table: tm2.index });
       }
-      var tbls = doc.getElementsByTagNameNS(HP_NS, "tbl");
-      for (var ti = 0; ti < tbls.length; ti++) {
-        var tm = tableModel(tbls[ti], tables.length);
-        tables.push(tm);
-        for (var ri = 0; ri < tm.rowTexts.length; ri++) if (tm.rowTexts[ri]) lines.push(tm.rowTexts[ri]);
+      for (var k = 0; k < tmodels.length; k++) {
+        var tm3 = tmodels[k];
+        for (var ri = 0; ri < tm3.rowTexts.length; ri++) if (tm3.rowTexts[ri]) lines.push(tm3.rowTexts[ri]);
       }
     }
-    return { paragraphs: paragraphs, tables: tables, lines: lines, text: lines.join("\n") };
+    // 주의: 최상위 수집에서 표 모델 index와 tables 배열 index를 맞춤
+    tables.forEach(function (t, i) { t.index = i; });
+    blocks.forEach(function (b) { if (b.type === "tbl") b.table = b.table; });
+    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds };
   }
 
   global.HWPXX = { load: load };
