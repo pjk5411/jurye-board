@@ -574,7 +574,10 @@
         planManualApply();
       });
       $(id).addEventListener("change", function () {
-        if (id === "pmSubject") updatePlanManualHints($("pmSubject").value);
+        if (id === "pmSubject") {
+          updatePlanManualHints($("pmSubject").value);
+          $("pmSpecial").value = "";   /* 과목이 바뀌면 특례 비중의 뜻이 달라지므로 비워서 다시 확인하게 함 */
+        }
         planManualApply();
       });
     });
