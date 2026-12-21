@@ -176,6 +176,7 @@ main{padding-top:10px;padding-bottom:16px}
 .pt-row .pt-p{text-align:left;font-weight:800;color:var(--ink)}
 .pt-row span.dim{color:var(--soft);font-weight:600}
 .ptable .mchip{margin:8px}
+.ptable>.mchip--none{grid-column:1/-1;justify-self:start;max-width:calc(100% - 16px)}
 
 /* 직접 확인·수정 패널 */
 .manual{margin-top:12px;border-top:1.5px dashed var(--line);padding-top:12px}

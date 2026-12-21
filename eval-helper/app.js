@@ -563,19 +563,13 @@
     await handleExamFiles(files);
   }
   function rebuildExamSets() {
-    var map = {}, order = [];
-    state.examDocs.forEach(function (d) {
-      var k = A.examSetKey(d.parsed);
-      if (!map[k]) { map[k] = { key: k, files: [] }; order.push(k); }
-      map[k].files.push(d.parsed);
-    });
-    state.examSets = order.map(function (k) {
-      var files = map[k].files;
-      var prev = findExamSet(k);
-      var set = A.buildExamSet({ key: k, files: files });
+    var groups = A.groupExamSets(state.examDocs.map(function (d) { return d.parsed; }));
+    state.examSets = groups.map(function (g) {
+      var prev = findExamSet(g.key);
+      var set = A.buildExamSet({ key: g.key, files: g.files });
       if (prev && prev.override) set.override = prev.override;
       var res = A.examSetResult(set);
-      return { key: k, files: files, override: set.override || null, res: res };
+      return { key: g.key, files: g.files, override: set.override || null, res: res };
     });
     if (!state.examSets.some(function (s) { return s.key === state.examSel; })) state.examSel = state.examSets.length ? state.examSets[0].key : null;
   }
@@ -622,6 +616,11 @@
     if (h.subjectCode) chips.push("과목코드 <b>" + esc(h.subjectCode) + "</b>" + (A.EXAM_SUBJECT_CODES[h.subject] ? " (기준 " + A.EXAM_SUBJECT_CODES[h.subject] + ")" : ""));
     if (h.dateRaw || h.date) chips.push("시행일 <b>" + esc(h.date || h.dateRaw) + "</b>" + (h.period ? " " + esc(h.period) : ""));
     if (res.sum) chips.push("총점 <b>" + trimN(res.sum) + "점</b> · 문항 <b>" + res.items.length + "개</b>");
+    else if (res.set && res.set.paper) {
+      var pqs = res.set.paper.questions || [], pb = res.set.paper.header || {};
+      var psum = pqs.reduce(function (a, q) { return a + (isFinite(q.points) ? q.points : 0); }, 0);
+      if (pqs.length) chips.push("시험지 <b>" + pqs.length + "문항 " + trimN(psum) + "점</b>" + (isFinite(pb.declaredTotal) && Math.abs(pb.declaredTotal - psum) > 0.01 ? " (표기 " + pb.declaredTotal + "점·" + (pb.declaredCount || "?") + "문항)" : ""));
+    }
     var d = res.diff || {};
     if (isFinite(d.easy) || isFinite(d.normal) || isFinite(d.hard)) chips.push("난이도 <b>" + (isFinite(d.easy) ? trimN(d.easy) : "–") + " : " + (isFinite(d.normal) ? trimN(d.normal) : "–") + " : " + (isFinite(d.hard) ? trimN(d.hard) : "–") + "</b>%");
     if (h.pageMarks && h.pageMarks.length) chips.push("쪽수 <b>" + esc(h.pageMarks.join(", ")) + "</b>");

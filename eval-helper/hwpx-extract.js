@@ -12,6 +12,7 @@
 (function (global) {
   "use strict";
   var HP_NS = "http://www.hancom.co.kr/hwpml/2011/paragraph";
+  var PAGE_TOKEN = "\u2039PAGE\u203A"; // 자동 쪽수 필드(hp:autoNum numType=PAGE) 자리표시
 
   function kids(el, local) {
     var out = [];
@@ -42,7 +43,8 @@
       for (var n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 1) continue;
         var ln = n.localName;
-        if (ln === "tbl") continue;
+        // 표·바탕쪽 머리말/꼬리말은 본문 문단 글이 아니다 (별도 footers/headers로 모음)
+        if (ln === "tbl" || ln === "footer" || ln === "header" || ln === "masterPage") continue;
         if (ln === "run") {
           var ref = n.getAttribute("charPrIDRef") || "";
           var b = !!(boldIds && boldIds[ref]);
@@ -50,6 +52,9 @@
         } else if (ln === "t") {
           var t = normText(n.textContent || "");
           if (t) runs.push({ t: t, bold: !!bold });
+        } else if (ln === "autoNum") {
+          // 쪽수 자동 필드(예: "3학년 과학 <PAGE>/5") — 숫자는 자리표시로 남김
+          if ((n.getAttribute("numType") || "") === "PAGE") runs.push({ t: PAGE_TOKEN, bold: !!bold });
         } else if (ln === "lineBreak") {
           runs.push({ t: "\n", bold: false });
         } else if (ln === "tab") {
@@ -140,12 +145,21 @@
     if (zip.file("Contents/header.xml")) {
       try { boldIds = boldCharIds(await zip.file("Contents/header.xml").async("string")); } catch (e) { boldIds = {}; }
     }
-    var paragraphs = [], tables = [], lines = [], blocks = [];
+    var paragraphs = [], tables = [], lines = [], blocks = [], footers = [], headers = [];
     for (var si = 0; si < secNames.length; si++) {
       var xml = await zip.file(secNames[si]).async("string");
       var doc = parseXml(xml);
       if (!doc) continue;
       var root = doc.documentElement;
+      // 꼬리말·머리말 글(쪽수 자동 필드 자리표시 포함) — 본문 paragraphs에는 넣지 않음
+      ["footer", "header"].forEach(function (tag) {
+        var list = doc.getElementsByTagNameNS(HP_NS, tag);
+        for (var fi = 0; fi < list.length; fi++) {
+          var ps = list[fi].getElementsByTagNameNS(HP_NS, "p"), parts = [];
+          for (var pi = 0; pi < ps.length; pi++) { var fd = paraData(ps[pi], boldIds); if (fd.text) parts.push(fd.text); }
+          if (parts.length) (tag === "footer" ? footers : headers).push(parts.join("\n"));
+        }
+      });
       // 최상위(표 안이 아닌) 문단을 문서 순서대로
       var top = [];
       (function collect(el) {
@@ -204,7 +218,7 @@
     // 주의: 최상위 수집에서 표 모델 index와 tables 배열 index를 맞춤
     tables.forEach(function (t, i) { t.index = i; });
     blocks.forEach(function (b) { if (b.type === "tbl") b.table = b.table; });
-    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds };
+    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds, footers: footers, headers: headers };
   }
 
   global.HWPXX = { load: load };
