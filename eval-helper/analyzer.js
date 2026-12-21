@@ -1196,14 +1196,25 @@
     // 채점기준표: 문항·배점·채점기준(모범답안/부분점수) 표 구조 또는 제목
     if (sig.rubric) return "rubric";
     if (hasRubricWord && !sig.answer && !(serangMarkers && summaryPaper)) return "rubric";
-    // 답안지: 문항번호·정답·배점·점수 표 구조, 또는 학번/이름 표 + 답안지
+    // ── 시험지(원안) 본문 신호 — 학번·성명·‘서답형 답안지에 작성하시오’ 안내 문구가 있어도 원안이 우선
+    var totalBracket = /\[\s*총\s*\d{1,3}\s*점\s*\]/.test(raw);              // [총15점] — 원안 대문항 표지 (학생용 답안지는 (15점) 괄호)
+    var serangStemInline = 0;                                                   // [서답형 N] 뒤 같은 줄에 실제 발문·자료가 있는 원안 표지
+    (raw.match(/\[\s*서답형\s*\d+\s*\][^\n]*/g) || []).forEach(function (ln) {
+      var rest = ln.replace(/\[\s*서답형\s*\d+\s*\]/, "").replace(/\(\s*총?\s*\d{1,3}\s*점\s*\)/g, "").replace(/\[\s*(?:총\s*)?\d{1,3}\s*점\s*\]/g, "").trim();
+      if (rest.length >= 4) serangStemInline++;
+    });
+    var hasPassageQ = /(?:그림|표|대화|자료)\s*(?:와|과)\s*같이|다음은|다음\s*글|다음\s*표|제시문|\[\s*자료\s*\]/.test(raw);
+    var paperBody = (serangMarkers >= 1 && (subMarkers >= 1 || /\[\s*(?:총\s*)?\d{1,3}\s*점\s*\]/.test(raw) || summaryPaper)) || (serangMarkers >= 3 && totalBracket);
+    var paperChoice = hasChoiceMarks && /\d{1,2}\s*[.)]\s+/.test(raw);
+    var paperTitle = /고사\s*원안|시험지|문제지|원안/.test(ftitle) && !/답안지|채점기준표/.test(ftitle);
+    // ── 진짜 학생용 답안지는 엄격히 한정: (1) 문항번호·정답·배점·점수 표 구조,
+    //    (2) 제목(첫머리 8줄)이 답안지이고 본문에 선택형 보기(①~⑤)·문항 지문([서답형 N] 발문·요약줄·[총N점])이 없는 경우
+    var answerTitle = /답안지/.test(ftitle) && !hasChoiceMarks && !summaryPaper && !totalBracket && !serangStemInline && !hasPassageQ && !/고사\s*원안|시험지|문제지|원안/.test(ftitle);
     if (sig.answer) return "answer";
-    if ((sig.id || hasIdWord) && hasAnswerWord) return "answer";
-    // 시험지(원안): 서답형 문항 표지 + 소문항·배점, 또는 선택형 ①~⑤ 문항, 또는 제목에 고사원안·시험지
-    var paperBody = serangMarkers >= 1 && (subMarkers >= 1 || /\[\s*(?:총\s*)?\d{1,3}\s*점\s*\]/.test(raw) || summaryPaper);
-    var paperChoice = hasChoiceMarks && /\d{1,2}\s*[.)]\s+/.test(raw) && !hasAnswerWord;
-    var paperTitle = /고사\s*원안|시험지|문제지|원안/.test(ftitle) && !hasAnswerWord && !hasRubricWord;
+    if (answerTitle) return "answer";
     if (paperBody || paperChoice || paperTitle) return "paper";
+    // (보조) 학번/이름 표 + 답안지 문구 — 위에서 원안 본문이 아님이 확인된 문서에만 적용
+    if ((sig.id || hasIdWord) && hasAnswerWord) return "answer";
     if (hasBlueprintWord) return "spec";
     // ── 2) 마지막 보조: 파일 이름 규칙 (내용 구조가 느슨한 문서에만)
     if (/이원목적분류표|문항정보표|문항정보/.test(fn)) return "spec";
@@ -1824,7 +1835,7 @@
       var subj = h.subject || "";
       var isEssaySubj = !!(E.getSubject(subj) && E.getSubject(subj).essay);
       var fails = [], unknowns = [], partialTxt = "채점기준표 없음";
-      var total = NaN, essayPts = NaN, essayCnt = 0, ratio = NaN, totalNote = "", pSum = NaN;
+      var total = NaN, essayPts = NaN, essayCnt = 0, ratio = NaN, totalNote = "", pSum = NaN, subCnt = 0;
       if (spec) {
         total = isFinite(spec.specTotalRow) ? spec.specTotalRow : sum;
         essayPts = items.filter(function (it) { return it.type === "essay"; }).reduce(function (a, it) { return a + it.p; }, 0);
@@ -1853,7 +1864,9 @@
         } else if (rubric) {
           var rAll = (rubric.essayItems || []).reduce(function (a, x) { return a + x.pts; }, 0) + (rubric.choiceItems || []).reduce(function (a, x) { return a + x.pts; }, 0);
           var rEs = (rubric.essayItems || []).reduce(function (a, x) { return a + x.pts; }, 0);
-          total = rAll || NaN; essayPts = rEs; essayCnt = (rubric.essayItems || []).length;
+          total = rAll || NaN; essayPts = rEs;
+          var rQs = uniq((rubric.essayItems || []).map(function (x) { return String(x.q || ""); }).filter(Boolean));
+          essayCnt = rQs.length || (rubric.essayItems || []).length;
         } else if (answer) {
           total = answer.answerTotal; essayPts = answer.answerTotal; essayCnt = (answer.majors || []).length;
         } else {
@@ -1869,14 +1882,19 @@
           if (isEssaySubj) fails.push("서답형 문항을 찾지 못함(서답형 0점)");
         }
       }
+      // 가지문제(소문항) 수 — 대문항 수(essayCnt)와 구분: 시험지 소문항 → 채점기준표 소문항 → 답안지 소문항 순으로 보완
+      if (paper) (paper.questions || []).forEach(function (q) { if (q.kind === "essay" && q.subs && q.subs.length) subCnt += q.subs.length; });
+      if (!subCnt && rubric) subCnt = (rubric.essayItems || []).length;
+      if (!subCnt && answer) subCnt = (answer.subs || []).length || (answer.majors || []).reduce(function (a, m) { return a + (m.subCount || 0); }, 0);
       // 부분점수 기준
       if (rubric) {
         var es = rubric.essayItems || [];
         if (!es.length) unknowns.push("채점기준표에서 서답형 문항을 찾지 못함");
         else if (rubric.partMissing.length) fails.push("부분점수 기준 없음: " + rubric.partMissing.join(", ") + " ★감사확인대상");
-        partialTxt = es.length ? "부분점수 기준 " + es.length + "문항 " + (rubric.partMissing.length ? "누락 " + rubric.partMissing.length + "건" : "모두 명시") : "채점기준표 서답형 항목 없음";
+        partialTxt = es.length ? "부분점수 기준 가지문제 " + es.length + "개 " + (rubric.partMissing.length ? "누락 " + rubric.partMissing.length + "건" : "모두 명시") : "채점기준표 서답형 항목 없음";
       } else unknowns.push("채점기준표 없음");
-      var val = "서답형 " + essayCnt + "문항 " + trimNum(essayPts) + "점 / " + trimNum(total) + "점 = " + (isFinite(ratio) ? trimNum(ratio) + "%" : "?") + (isEssaySubj ? " (기준 40% 이상)" : " (교과협의회 결정 교과)") + " · 총점 " + trimNum(total) + "점" + totalNote + " · " + partialTxt;
+      var subTxt = subCnt > 0 ? "(가지문제 " + subCnt + "개)" : "";
+      var val = "서답형 " + essayCnt + "문항" + subTxt + " " + trimNum(essayPts) + "점 / " + trimNum(total) + "점 = " + (isFinite(ratio) ? trimNum(ratio) + "%" : "?") + (isEssaySubj ? " (기준 40% 이상)" : " (교과협의회 결정 교과)") + " · 총점 " + trimNum(total) + "점" + totalNote + " · " + partialTxt;
       if (fails.length) return mkCheck("e_essay", label, "fail", val, fails.join(" · "),
         { short: "서답형 40% 이상·총점 100점·부분점수 기준을 갖춰 주세요.", tag: fails[0].length > 26 ? fails[0].slice(0, 26) + "…" : fails[0], guide: "고사 원안에서 " + fails.join(", ") + "입니다. 국어·수학·영어·사회(역사 포함)·과학은 지필 만점의 40% 이상을 서답형(서·논술형)으로 출제하고, 총점은 100점, 채점기준표에는 단계별 부분점수 기준을 명시해야 합니다(★감사확인대상).", source: "시행지침 2.평가방법 나.1) · 노션 고사원안 검토 확인사항" });
       if (unknowns.length) return mkCheck("e_essay", label, "check", val, unknowns.join(" · "),
@@ -2127,8 +2145,10 @@
     var BRANDS = ["삼성", "LG", "현대자동차", "기아", "SK", "롯데", "쿠팡", "네이버", "카카오", "애플", "구글", "마이크로소프트", "조선일보", "중앙일보", "동아일보", "한겨레", "경향신문", "국민일보", "세계일보", "문화일보", "YTN", "KBS", "MBC", "SBS", "JTBC", "TV조선", "채널A", "연합뉴스"];
     function cExpr() {
       var label = "⑦ 틀리기 쉬운 표현·실명/상표";
-      var anyDoc = paper || spec || rubric || answer || (set.files && set.files[0]) || null;
-      var txt = (paper ? paper.doc.text : "") || (anyDoc && anyDoc.doc ? anyDoc.doc.text : "") || "";
+      // 시험지(원안)가 없으면 다른 문서(채점기준표·답안지) 글만으로 「통과」를 내지 않는다 — 항상 확인 필요
+      if (!paper) return mkCheck("e_expr", label, "check", "시험지 없음", "시험지(고사원안)가 없어 원안 본문의 표현·실명·상표를 점검할 수 없습니다.",
+        { short: "시험지를 올려 주세요.", tag: "시험지 없음", guide: "시험지(고사원안) .hwpx를 올리면 틀리기 쉬운 표현·학생 실명·특정 상표/언론사 이름을 원안 본문에서 점검합니다.", source: "노션 고사원안 검토 확인사항 · 틀리기 쉬운 표현 사전" });
+      var txt = (paper.doc && paper.doc.text) || "";
       var hits = [], unknown = [];
       EXPR_DICT.forEach(function (pair) {
         var re = new RegExp(pair[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"), "g");
