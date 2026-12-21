@@ -1,27 +1,33 @@
-/* 주례중학교 과정부 평가 도우미 — 화면 동작 (시안 A · 클린 학교 행정 보드)
+/* 주례중학교 과정부 평가 도우미 — 화면 동작 (3개 탭 · 파일 일괄 업로드)
+ *  ① 평가계획 검토(3월 초)  · ② 고사원안 검토(시험 2주 전)  · ③ 성적분석·교과협의록(시험 후)
  *  · 모든 계산·파일 처리는 이 브라우저 안에서만 합니다. 서버로 보내는 요청은 없습니다.
- *  · 올린 원본 .hwpx 양식만 이 브라우저 IndexedDB(localStorage 대체)에 저장하고 초기화로 지웁니다.
+ *  · 올린 원본 .hwpx 교과협의록 양식만 이 브라우저 IndexedDB(localStorage 대체)에 저장하고 초기화로 지웁니다.
+ *  · 점수 파일에서 이름(성명) 칸은 읽지 않고 반·번호·점수만 씁니다.
  */
 (function () {
   "use strict";
 
   var E = window.ENGINE;
   var H = window.HWPXT;
+  var X = window.HWPXX;
+  var A = window.ANALYZER;
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function numFmt(v) { return String(Math.round(v * 100) / 100); }
+  function trimN(x) { return String(Math.round(x * 100) / 100); }
+  function numStr(v) { return (typeof v === "number" && isFinite(v)) ? String(Math.round(v * 1000) / 1000) : ""; }
+  function numOrNaN(s) { var t = String(s == null ? "" : s).trim(); if (!t) return NaN; var v = Number(t); return isFinite(v) ? v : NaN; }
+  function splitList(s) { return String(s || "").split(/[\n,，;；]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function cloneObj(o) { try { return structuredClone(o); } catch (e) { return JSON.parse(JSON.stringify(o)); } }
 
   var state = {
-    tab: "grade",
+    tab: "plan",
+    planDocs: [], planSel: null, planSeq: 0,
+    examDocs: [], examSel: null, examSeq: 0,
     stats: null,
-    template: null,          // { name, parsed }
+    template: null,
     meta: { exam: "2027학년도 1학기 기말고사", grade: "1학년", subject: "과학" },
-    plan: {
-      grade: "1학년", subject: "과학",
-      specialValues: { "국어": 25, "영어": 10, "과학": 50 }
-    },
-    autoSent: { analysis: "", action: "", gap: "" },
-    lastReview: null, lastPlan: null, lastSent: null
+    autoSent: { analysis: "", action: "", gap: "" }
   };
 
   function dateLabel() {
@@ -30,22 +36,565 @@
   }
   function toast(msg) {
     var t = $("toast"); t.textContent = msg; t.classList.add("is-on");
-    clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove("is-on"); }, 2800);
+    clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove("is-on"); }, 3000);
+  }
+  function copyText(text, okMsg) {
+    function fallback() {
+      var ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove(); toast(ok ? okMsg : "복사하지 못했습니다 — 문구를 길게 눌러 직접 복사해 주세요");
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, fallback);
+    } else fallback();
   }
 
   /* ───────── 탭 전환 ───────── */
-  document.querySelectorAll(".tab").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      state.tab = btn.dataset.tab;
-      document.querySelectorAll(".tab").forEach(function (b) {
-        var on = b === btn; b.classList.toggle("is-on", on); b.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      $("panelGrade").hidden = state.tab !== "grade";
-      $("panelPlan").hidden = state.tab !== "plan";
+  function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll(".tab").forEach(function (b) {
+      var on = b.dataset.tab === tab;
+      b.classList.toggle("is-on", on); b.setAttribute("aria-selected", on ? "true" : "false");
     });
+    $("panelPlan").hidden = tab !== "plan";
+    $("panelExam").hidden = tab !== "exam";
+    $("panelGrade").hidden = tab !== "grade";
+  }
+  document.querySelectorAll(".tab").forEach(function (btn) {
+    btn.addEventListener("click", function () { switchTab(btn.dataset.tab); });
   });
 
-  /* ───────── 탭 ② 성적분석 · 교과협의록 ───────── */
+  /* ───────── 파일 선택·드래그 공통 ───────── */
+  function bindDropzone(zone, input, handler) {
+    zone.addEventListener("click", function (e) { if (e.target.closest("button")) return; input.click(); });
+    zone.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+    input.addEventListener("change", function () { var files = input.files; var arr = files ? Array.prototype.slice.call(files) : []; input.value = ""; handler(arr); });
+    ["dragenter", "dragover"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("is-over"); }); });
+    ["dragleave", "drop"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.remove("is-over"); }); });
+    zone.addEventListener("drop", function (e) { var files = e.dataTransfer && e.dataTransfer.files; handler(files ? Array.prototype.slice.call(files) : []); });
+  }
+  var OLD_HWP_MSG = "옛 .hwp는 한글에서 .hwpx로 저장한 뒤 올려 주세요";
+
+  function statusBadge(status) {
+    if (status === "pass") return '<span class="stat ok">통과</span>';
+    if (status === "fail") return '<span class="stat bad">주의</span>';
+    return '<span class="stat warn">확인 필요</span>';
+  }
+  function setBadge(el, res) {
+    if (res.status === "pass") { el.textContent = "모두 통과"; el.className = "rev-badge ok"; }
+    else if (res.status === "fail") { el.textContent = res.failed.length + "건 수정 필요"; el.className = "rev-badge bad"; }
+    else { el.textContent = "확인 필요 " + res.unknown.length + "건"; el.className = "rev-badge warn"; }
+  }
+  function checkHTML(c, docId) {
+    var cls = c.ok ? "pass" : c.unknown ? "warn" : "fail";
+    var ico = c.ok ? "✓" : c.unknown ? "?" : "!";
+    return '<div class="check ' + cls + '" data-check="' + esc(c.id) + '">' +
+      '<div class="chk-top"><span class="chk-ico">' + ico + '</span><span class="chk-label">' + esc(c.label) + "</span></div>" +
+      '<div class="chk-val">' + esc(c.value) + "</div>" +
+      '<div class="chk-detail">' + esc(c.detail) + "</div>" +
+      (!c.ok ? '<div class="chk-guide">↳ ' + esc(c.unknown ? "직접 확인이 필요합니다 — '값 직접 확인·수정'에서 이 항목을 넣어 주세요" : c.short) + "</div>" : "") +
+      ((!c.ok && !c.unknown) ? '<div class="chk-foot"><button class="btn btn--copy" type="button" data-copy="' + esc(c.id) + '" data-doc="' + docId + '">이 항목 안내 복사</button></div>' : "") +
+      '<div class="chk-src">근거: ' + esc(c.source || "") + "</div>" +
+      "</div>";
+  }
+  function findDoc(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function countByStatus(docs) {
+    var c = { pass: 0, fail: 0, check: 0 };
+    docs.forEach(function (d) { c[d.res.status] = (c[d.res.status] || 0) + 1; });
+    return c;
+  }
+  function renderChips(el, docs) {
+    var c = countByStatus(docs);
+    el.innerHTML = '<span class="schip">총 <b>' + docs.length + "</b>개</span>" +
+      '<span class="schip ok">통과 <b>' + c.pass + "</b></span>" +
+      '<span class="schip bad">주의 <b>' + c.fail + "</b></span>" +
+      '<span class="schip warn">확인 필요 <b>' + c.check + "</b></span>";
+  }
+
+  /* ══════════════ ① 평가계획 검토 ══════════════ */
+  var PLAN_SAMPLES = [
+    { file: "plan_science_pass.hwpx", name: "예시_1학년_과학_평가계획.hwpx" },
+    { file: "plan_korean_fail.hwpx", name: "예시_1학년_국어_평가계획.hwpx" },
+    { file: "plan_pe_check.hwpx", name: "예시_3학년_체육_평가계획.hwpx" }
+  ];
+  function buildPlanRecord(name, doc) {
+    var parsed = A.analyzePlanDoc(doc, name);
+    var res = A.planResult(parsed);
+    return { id: ++state.planSeq, name: name, autoParsed: cloneObj(parsed), parsed: cloneObj(parsed), res: res, manual: false };
+  }
+  async function handlePlanFiles(files) {
+    if (!files.length) return;
+    var added = 0, hwpSkipped = false, failed = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (/\.hwp$/i.test(f.name)) { hwpSkipped = true; continue; }
+      if (!/\.hwpx$/i.test(f.name)) { failed.push(f.name); continue; }
+      try {
+        var buf = await f.arrayBuffer();
+        var doc = await X.load(buf);
+        state.planDocs.push(buildPlanRecord(f.name, doc));
+        added++;
+      } catch (e) { failed.push(f.name); }
+    }
+    if (hwpSkipped) toast(OLD_HWP_MSG);
+    if (failed.length && !added && !hwpSkipped) toast("파일을 읽지 못했습니다: " + failed[0]);
+    if (added) {
+      if (state.planSel == null) state.planSel = state.planDocs[0].id;
+      renderPlanAll(true);
+      var c = countByStatus(state.planDocs);
+      toast(added + "개 분석 완료 — 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check);
+    }
+  }
+  async function handlePlanFilesByName(arr) {
+    var files = arr.map(function (o) { return { name: o.name, arrayBuffer: function () { return fetch(o.url).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }); } }; });
+    await handlePlanFiles(files);
+  }
+
+  function planMetaChips(p) {
+    var chips = [];
+    if (isFinite(p.exam) || isFinite(p.perf)) chips.push("지필 <b>" + (isFinite(p.exam) ? trimN(p.exam) : "–") + "%</b> + 수행 <b>" + (isFinite(p.perf) ? trimN(p.perf) : "–") + "%</b>");
+    if (isFinite(p.essay)) chips.push("서·논술형 <b>" + trimN(p.essay) + "%</b>");
+    if (p.codes && p.codes.length) chips.push("성취기준 <b>" + p.codes.length + "개</b>");
+    if (p.areas && p.areas.length) chips.push("수행 영역 <b>" + p.areas.length + "개</b>");
+    if (isFinite(p.dPlan) || isFinite(p.dRubric)) chips.push("미제출자 <b>" + (isFinite(p.dPlan) ? trimN(p.dPlan) : "–") + (isFinite(p.dRubric) && p.dRubric !== p.dPlan ? " / " + trimN(p.dRubric) : "") + "점</b>");
+    if (isFinite(p.special) && E.getSubject(p.subject).special) chips.push(esc(p.specialTag || "과목 특례"));
+    if (!chips.length) return '<span class="mchip mchip--none">자동으로 읽은 값이 없습니다 — 값 직접 확인·수정에서 넣어 주세요</span>';
+    return chips.map(function (c) { return '<span class="mchip">' + c + "</span>"; }).join("");
+  }
+
+  function renderPlanMatrix() {
+    var docs = state.planDocs;
+    renderChips($("planChips"), docs);
+    $("planMatrixCard").hidden = docs.length === 0;
+    if (!docs.length) { $("planMatrix").innerHTML = ""; return; }
+    $("planMatrixCnt").textContent = "· " + docs.length + "개";
+    var html = '<div class="mrow mrow--head" role="row"><span class="mc mc-file">파일명</span><span class="mc mc-meta">학년/과목</span><span class="mc mc-stat">결과</span><span class="mc mc-sum">걸린 항목 요약</span><span class="mc mc-del"></span></div>';
+    docs.forEach(function (d) {
+      var p = d.parsed, r = d.res;
+      var meta = (p.grade || "학년 미상") + " " + (p.subject || "과목 미상");
+      html += '<div class="mrow' + (d.id === state.planSel ? " is-sel" : "") + '" role="row" data-id="' + d.id + '" tabindex="0">' +
+        '<span class="mc mc-file"><span class="file-ico">한</span><span class="fname">' + esc(d.name) + "</span></span>" +
+        '<span class="mc mc-meta" data-label="학년/과목">' + esc(meta) + "</span>" +
+        '<span class="mc mc-stat" data-label="결과">' + statusBadge(r.status) + "</span>" +
+        '<span class="mc mc-sum" data-label="걸린 항목">' + esc(r.summary) + "</span>" +
+        '<span class="mc mc-del"><button class="rowdel" type="button" data-del="' + d.id + '" aria-label="파일 빼기">✕</button></span>' +
+        "</div>";
+    });
+    $("planMatrix").innerHTML = html;
+  }
+
+  function renderPlanDetail(refillManual) {
+    var d = findDoc(state.planDocs, state.planSel);
+    if (!d) { $("planDetail").hidden = true; return; }
+    $("planDetail").hidden = false;
+    var p = d.parsed, r = d.res;
+    $("planDetailTitle").textContent = d.name;
+    $("planDetailSub").textContent = (p.grade || "학년 미상") + " " + (p.subject || "과목 미상") + " · 평가계획 .hwpx" + (d.manual ? " · 직접 수정값 적용 중" : "");
+    setBadge($("planDetailBadge"), r);
+    $("planMetaStrip").innerHTML = planMetaChips(p);
+    $("planChecks").innerHTML = r.checks.map(function (c) { return checkHTML(c, d.id); }).join("");
+    if (!$("planManual").hidden && refillManual) fillPlanManual(d);
+  }
+  function renderPlanAll(refillManual) {
+    renderPlanMatrix();
+    renderPlanDetail(refillManual !== false);
+  }
+
+  /* ── 평가계획 직접 확인·수정 ── */
+  function initPlanSubjectSelect() {
+    $("pmSubject").innerHTML = '<option value="">과목 미상</option>' + E.SUBJECTS.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.id) + "</option>"; }).join("");
+  }
+  function planSpecialTag(p) {
+    if (p.subject === "과학") return "실험 수행 " + (isFinite(p.special) ? trimN(p.special) + "%" : "비중");
+    if (p.subject === "국어") return "한 권 읽기 " + (isFinite(p.special) ? trimN(p.special) + "%" : "비중");
+    if (p.subject === "영어") return "듣기 " + (isFinite(p.special) ? trimN(p.special) + "%" : "비중");
+    return "";
+  }
+  function updatePlanManualHints(subjId) {
+    var s = E.getSubject(subjId || "");
+    $("pmEssayHint").textContent = s.essay ? "지필 만점의 40% 이상" : "교과협의회 결정";
+    $("pmCodeHint").textContent = "[" + (s.code ? s.code[0] : "9과") + "01-01] 형식 · 쉼표로 구분";
+    if (s.special) {
+      $("pmSpecialField").hidden = false;
+      $("pmSpecialLabel").textContent = s.special.inputLabel;
+      $("pmSpecialHint").textContent = "기준 " + (s.special.kind === "min" ? s.special.min + "% 이상" : s.special.max + "% 이내");
+    } else {
+      $("pmSpecialField").hidden = true;
+    }
+  }
+  function fillPlanManual(d) {
+    var p = d.parsed;
+    $("pmGrade").value = p.grade || "";
+    $("pmSubject").value = p.subject || "";
+    $("pmExam").value = numStr(p.exam);
+    $("pmPerf").value = numStr(p.perf);
+    $("pmEssay").value = numStr(p.essay);
+    $("pmSpecial").value = numStr(p.special);
+    $("pmCodes").value = (p.codes || []).join(", ");
+    $("pmAreas").value = (p.areas || []).map(function (a) { return a.name; }).join(", ");
+    $("pmDefPlan").value = numStr(p.dPlan);
+    $("pmDefRubric").value = numStr(p.dRubric);
+    updatePlanManualHints(p.subject || "");
+  }
+  function planManualApply() {
+    var d = findDoc(state.planDocs, state.planSel); if (!d) return;
+    var base = cloneObj(d.autoParsed);
+    var subj = $("pmSubject").value || "";
+    base.subject = subj;
+    base.grade = $("pmGrade").value || "";
+    base.exam = numOrNaN($("pmExam").value);
+    base.perf = numOrNaN($("pmPerf").value);
+    base.essay = numOrNaN($("pmEssay").value);
+    base.special = numOrNaN($("pmSpecial").value);
+    base.codes = splitList($("pmCodes").value);
+    var areas = splitList($("pmAreas").value);
+    base.areas = areas.map(function (n) { return { name: n, weight: 0 }; });
+    base.areasExtracted = areas.length > 0;
+    base.dPlan = numOrNaN($("pmDefPlan").value);
+    base.dRubric = numOrNaN($("pmDefRubric").value);
+    base.specialTag = planSpecialTag(base);
+    var sp = E.getSubject(subj).special;
+    base.missing = {
+      sum: !isFinite(base.exam) || !isFinite(base.perf),
+      perf: !isFinite(base.perf),
+      areas: !base.areasExtracted,
+      codes: base.codes.length === 0,
+      essay: !isFinite(base.essay),
+      defaults: !isFinite(base.dPlan) || !isFinite(base.dRubric),
+      special: !!(sp && !isFinite(base.special))
+    };
+    d.parsed = base;
+    d.res = A.planResult(base);
+    d.manual = true;
+    renderPlanMatrix();
+    renderPlanDetail(false);
+  }
+  function restorePlanManual() {
+    var d = findDoc(state.planDocs, state.planSel); if (!d) return;
+    d.parsed = cloneObj(d.autoParsed);
+    d.res = A.planResult(d.parsed);
+    d.manual = false;
+    renderPlanAll(true);
+    toast("자동 판독값으로 되돌렸습니다");
+  }
+  function planAllSummary() {
+    var docs = state.planDocs, c = countByStatus(docs);
+    var lines = ["[평가계획 일괄 검토 요약] 총 " + docs.length + "개 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check];
+    docs.forEach(function (d, i) {
+      var p = d.parsed, r = d.res;
+      var stat = r.status === "pass" ? "통과" : r.status === "fail" ? "주의" : "확인 필요";
+      lines.push((i + 1) + ") " + (p.grade || "학년 미상") + " " + (p.subject || "과목 미상") + " · " + d.name + " — " + stat + " (" + r.summary + ")");
+    });
+    if (c.fail) lines.push("※ 주의 파일은 행을 눌러 '교사 안내 문구 복사'로 담당 교사에게 보낼 문구를 확인하세요.");
+    lines.push("※ 브라우저에서 자동으로 만든 초안입니다. 제출 전 한 번 더 확인해 주세요.");
+    return lines.join("\n");
+  }
+
+  /* ══════════════ ② 고사원안 검토 ══════════════ */
+  var EXAM_SAMPLES = [
+    { file: "exam_science_pass.hwpx", name: "예시_1학년_과학_고사원안.hwpx" },
+    { file: "exam_math_reverse.hwpx", name: "예시_2학년_수학_고사원안_역배점.hwpx" },
+    { file: "exam_english_check.hwpx", name: "예시_3학년_영어_고사원안_판독불가.hwpx" }
+  ];
+  function buildExamRecord(name, doc) {
+    var parsed = A.analyzeExamDoc(doc, name);
+    var res = A.examResult(parsed);
+    return { id: ++state.examSeq, name: name, autoParsed: cloneObj(parsed), parsed: cloneObj(parsed), res: res, manual: false };
+  }
+  async function handleExamFiles(files) {
+    if (!files.length) return;
+    var added = 0, hwpSkipped = false, failed = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (/\.hwp$/i.test(f.name)) { hwpSkipped = true; continue; }
+      if (!/\.hwpx$/i.test(f.name)) { failed.push(f.name); continue; }
+      try {
+        var buf = await f.arrayBuffer();
+        var doc = await X.load(buf);
+        state.examDocs.push(buildExamRecord(f.name, doc));
+        added++;
+      } catch (e) { failed.push(f.name); }
+    }
+    if (hwpSkipped) toast(OLD_HWP_MSG);
+    if (failed.length && !added && !hwpSkipped) toast("파일을 읽지 못했습니다: " + failed[0]);
+    if (added) {
+      if (state.examSel == null) state.examSel = state.examDocs[0].id;
+      renderExamAll(true);
+      var c = countByStatus(state.examDocs);
+      toast(added + "개 분석 완료 — 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check);
+    }
+  }
+  async function handleExamFilesByName(arr) {
+    var files = arr.map(function (o) { return { name: o.name, arrayBuffer: function () { return fetch(o.url).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }); } }; });
+    await handleExamFiles(files);
+  }
+
+  function examMetaChips(p) {
+    var chips = [];
+    var total = 0, cnt = 0;
+    if (p.byPoint && p.byPoint.length) {
+      p.byPoint.forEach(function (r) { var c = (r.e || 0) + (r.n || 0) + (r.h || 0); cnt += c; total += c * r.p; });
+      chips.push("문항 <b>" + cnt + "개</b>");
+      chips.push("배점 합 <b>" + trimN(total) + "점</b>");
+    } else if (p.items && p.items.length) {
+      var s = 0; p.items.forEach(function (it) { s += it.p; });
+      chips.push("문항 <b>" + p.items.length + "개</b>");
+      chips.push("배점 합 <b>" + trimN(s) + "점</b>");
+    }
+    var d = p.diff || {};
+    if (isFinite(d.easy) || isFinite(d.normal) || isFinite(d.hard)) {
+      chips.push("난이도 <b>" + (isFinite(d.easy) ? trimN(d.easy) : "–") + " : " + (isFinite(d.normal) ? trimN(d.normal) : "–") + " : " + (isFinite(d.hard) ? trimN(d.hard) : "–") + "</b>%");
+    }
+    if (p.countDist) chips.push("문항 수 기준 <b>" + trimN(p.countDist.easy) + " : " + trimN(p.countDist.normal) + " : " + trimN(p.countDist.hard) + "</b>%");
+    if (!chips.length) return '<span class="mchip mchip--none">문항정보표(난이도·배점 열)를 찾지 못했습니다 — 값 직접 확인·수정에서 넣어 주세요</span>';
+    return chips.map(function (c) { return '<span class="mchip">' + c + "</span>"; }).join("");
+  }
+  function renderExamPointTable(p) {
+    var rows = p.byPoint || [];
+    if (!rows.length) {
+      $("examPointTable").innerHTML = '<span class="mchip mchip--none">문항정보표를 찾지 못해 배점별 난이도 표가 없습니다</span>';
+      return;
+    }
+    var html = '<div class="pt-row pt-row--head"><span>배점</span><span>쉬움</span><span>보통</span><span>어려움</span></div>';
+    rows.forEach(function (r) {
+      html += '<div class="pt-row"><span class="pt-p">' + trimN(r.p) + '점</span><span class="' + (r.e ? "" : "dim") + '">' + r.e + "</span><span>" + r.n + "</span><span>" + r.h + "</span></div>";
+    });
+    $("examPointTable").innerHTML = html;
+  }
+
+  function renderExamMatrix() {
+    var docs = state.examDocs;
+    renderChips($("examChips"), docs);
+    $("examMatrixCard").hidden = docs.length === 0;
+    if (!docs.length) { $("examMatrix").innerHTML = ""; return; }
+    $("examMatrixCnt").textContent = "· " + docs.length + "개";
+    var html = '<div class="mrow mrow--head" role="row"><span class="mc mc-file">파일명</span><span class="mc mc-meta">학년/과목</span><span class="mc mc-stat">결과</span><span class="mc mc-sum">걸린 항목 요약</span><span class="mc mc-del"></span></div>';
+    docs.forEach(function (d) {
+      var p = d.parsed, r = d.res;
+      var meta = (p.grade || "학년 미상") + " " + (p.subject || "과목 미상");
+      html += '<div class="mrow' + (d.id === state.examSel ? " is-sel" : "") + '" role="row" data-id="' + d.id + '" tabindex="0">' +
+        '<span class="mc mc-file"><span class="file-ico">한</span><span class="fname">' + esc(d.name) + "</span></span>" +
+        '<span class="mc mc-meta" data-label="학년/과목">' + esc(meta) + "</span>" +
+        '<span class="mc mc-stat" data-label="결과">' + statusBadge(r.status) + "</span>" +
+        '<span class="mc mc-sum" data-label="걸린 항목">' + esc(r.summary) + "</span>" +
+        '<span class="mc mc-del"><button class="rowdel" type="button" data-del="' + d.id + '" aria-label="파일 빼기">✕</button></span>' +
+        "</div>";
+    });
+    $("examMatrix").innerHTML = html;
+  }
+
+  function renderExamDetail(refillManual) {
+    var d = findDoc(state.examDocs, state.examSel);
+    if (!d) { $("examDetail").hidden = true; return; }
+    $("examDetail").hidden = false;
+    var p = d.parsed, r = d.res;
+    $("examDetailTitle").textContent = d.name;
+    $("examDetailSub").textContent = (p.grade || "학년 미상") + " " + (p.subject || "과목 미상") + (p.examName ? " · " + p.examName : "") + (d.manual ? " · 직접 수정값 적용 중" : "");
+    setBadge($("examDetailBadge"), r);
+    $("examMetaStrip").innerHTML = examMetaChips(p);
+    renderExamPointTable(p);
+    $("examChecks").innerHTML = r.checks.map(function (c) { return checkHTML(c, d.id); }).join("");
+    if (!$("examManual").hidden && refillManual) fillExamManual(d);
+  }
+  function renderExamAll(refillManual) {
+    renderExamMatrix();
+    renderExamDetail(refillManual !== false);
+  }
+
+  /* ── 고사원안 직접 확인·수정 ── */
+  function buildXmItems(points) {
+    var html = '<div class="item-head"><span>배점</span><span>쉬움</span><span>보통</span><span>어려움</span></div>';
+    points.forEach(function (p) {
+      html += '<div class="item-row" data-p="' + p + '"><span class="ip">' + p + "점</span>" +
+        '<div class="inp"><input type="number" min="0" max="90" step="1" data-lvl="e" value="0" aria-label="' + p + '점 쉬움 문항 수"></div>' +
+        '<div class="inp"><input type="number" min="0" max="90" step="1" data-lvl="n" value="0" aria-label="' + p + '점 보통 문항 수"></div>' +
+        '<div class="inp"><input type="number" min="0" max="90" step="1" data-lvl="h" value="0" aria-label="' + p + '점 어려움 문항 수"></div></div>';
+    });
+    $("xmItems").innerHTML = html;
+  }
+  function readXmItems() {
+    var rows = [];
+    document.querySelectorAll("#xmItems .item-row").forEach(function (row) {
+      var p = Number(row.dataset.p) || 0;
+      var e = Number(row.querySelector('[data-lvl="e"]').value) || 0;
+      var n = Number(row.querySelector('[data-lvl="n"]').value) || 0;
+      var h = Number(row.querySelector('[data-lvl="h"]').value) || 0;
+      if (e + n + h > 0) rows.push({ p: p, e: e, n: n, h: h });
+    });
+    return rows;
+  }
+  function fillExamManual(d) {
+    var p = d.parsed, dp = d.autoParsed;
+    var diff = p.diff || {};
+    $("xmEasy").value = numStr(diff.easy); $("xmNormal").value = numStr(diff.normal); $("xmHard").value = numStr(diff.hard);
+    var pts = [2, 3, 4, 5];
+    (dp.byPoint || []).forEach(function (r) { if (pts.indexOf(r.p) < 0) pts.push(r.p); });
+    (p.byPoint || []).forEach(function (r) { if (pts.indexOf(r.p) < 0) pts.push(r.p); });
+    pts.sort(function (a, b) { return a - b; });
+    buildXmItems(pts);
+    var map = {}; (p.byPoint || []).forEach(function (r) { map[r.p] = r; });
+    pts.forEach(function (pt) {
+      var r = map[pt] || { e: 0, n: 0, h: 0 };
+      var row = document.querySelector('#xmItems .item-row[data-p="' + pt + '"]');
+      row.querySelector('[data-lvl="e"]').value = r.e || 0;
+      row.querySelector('[data-lvl="n"]').value = r.n || 0;
+      row.querySelector('[data-lvl="h"]').value = r.h || 0;
+    });
+  }
+  function examManualApply() {
+    var d = findDoc(state.examDocs, state.examSel); if (!d) return;
+    var base = cloneObj(d.autoParsed);
+    base.diff = { easy: numOrNaN($("xmEasy").value), normal: numOrNaN($("xmNormal").value), hard: numOrNaN($("xmHard").value) };
+    base.byPoint = readXmItems();
+    base.missing = {
+      difficulty: !isFinite(base.diff.easy) || !isFinite(base.diff.normal) || !isFinite(base.diff.hard),
+      reverse: base.byPoint.length === 0
+    };
+    d.parsed = base;
+    d.res = A.examResult(base);
+    d.manual = true;
+    renderExamMatrix();
+    renderExamDetail(false);
+  }
+  function restoreExamManual() {
+    var d = findDoc(state.examDocs, state.examSel); if (!d) return;
+    d.parsed = cloneObj(d.autoParsed);
+    d.res = A.examResult(d.parsed);
+    d.manual = false;
+    renderExamAll(true);
+    toast("자동 판독값으로 되돌렸습니다");
+  }
+  function examAllSummary() {
+    var docs = state.examDocs, c = countByStatus(docs);
+    var lines = ["[고사원안 일괄 검토 요약] 총 " + docs.length + "개 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check];
+    docs.forEach(function (d, i) {
+      var p = d.parsed, r = d.res;
+      var stat = r.status === "pass" ? "통과" : r.status === "fail" ? "주의" : "확인 필요";
+      lines.push((i + 1) + ") " + (p.grade || "학년 미상") + " " + (p.subject || "과목 미상") + " · " + d.name + " — " + stat + " (" + r.summary + ")");
+    });
+    if (c.fail) lines.push("※ 주의 파일은 행을 눌러 '교사 안내 문구 복사'로 담당 교사에게 보낼 문구를 확인하세요.");
+    lines.push("※ 브라우저에서 자동으로 만든 초안입니다. 제출 전 한 번 더 확인해 주세요.");
+    return lines.join("\n");
+  }
+
+  /* ══════════════ 탭 ①② 이벤트 연결 ══════════════ */
+  bindDropzone($("planDrop"), $("planInput"), handlePlanFiles);
+  bindDropzone($("examDrop"), $("examInput"), handleExamFiles);
+  $("planSampleBtn").addEventListener("click", function () {
+    handlePlanFilesByName(PLAN_SAMPLES.map(function (o) { return { name: o.name, url: "samples/" + o.file }; }));
+  });
+  $("examSampleBtn").addEventListener("click", function () {
+    handleExamFilesByName(EXAM_SAMPLES.map(function (o) { return { name: o.name, url: "samples/" + o.file }; }));
+  });
+  $("planClear").addEventListener("click", function () {
+    state.planDocs = []; state.planSel = null; renderPlanAll(true); toast("평가계획 목록을 비웠습니다");
+  });
+  $("examClear").addEventListener("click", function () {
+    state.examDocs = []; state.examSel = null; renderExamAll(true); toast("고사원안 목록을 비웠습니다");
+  });
+  $("planMatrix").addEventListener("click", function (e) {
+    var del = e.target.closest("[data-del]");
+    if (del) {
+      var id = Number(del.dataset.del);
+      state.planDocs = state.planDocs.filter(function (d) { return d.id !== id; });
+      if (state.planSel === id) state.planSel = state.planDocs.length ? state.planDocs[0].id : null;
+      renderPlanAll(true); return;
+    }
+    var row = e.target.closest(".mrow[data-id]"); if (!row) return;
+    state.planSel = Number(row.dataset.id); renderPlanAll(true);
+  });
+  $("planMatrix").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var row = e.target.closest(".mrow[data-id]"); if (!row) return;
+    e.preventDefault(); state.planSel = Number(row.dataset.id); renderPlanAll(true);
+  });
+  $("examMatrix").addEventListener("click", function (e) {
+    var del = e.target.closest("[data-del]");
+    if (del) {
+      var id = Number(del.dataset.del);
+      state.examDocs = state.examDocs.filter(function (d) { return d.id !== id; });
+      if (state.examSel === id) state.examSel = state.examDocs.length ? state.examDocs[0].id : null;
+      renderExamAll(true); return;
+    }
+    var row = e.target.closest(".mrow[data-id]"); if (!row) return;
+    state.examSel = Number(row.dataset.id); renderExamAll(true);
+  });
+  $("examMatrix").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var row = e.target.closest(".mrow[data-id]"); if (!row) return;
+    e.preventDefault(); state.examSel = Number(row.dataset.id); renderExamAll(true);
+  });
+
+  $("btnPlanCopy").addEventListener("click", function () {
+    var d = findDoc(state.planDocs, state.planSel); if (!d) return;
+    copyText(A.planGuide(d.parsed, d.res), d.res.failed.length ? "수정이 필요한 항목 " + d.res.failed.length + "건 안내 문구를 복사했습니다" : d.res.status === "pass" ? "전체 통과 안내 문구를 복사했습니다" : "확인 필요 항목 안내 문구를 복사했습니다");
+  });
+  $("btnExamCopy").addEventListener("click", function () {
+    var d = findDoc(state.examDocs, state.examSel); if (!d) return;
+    copyText(A.examGuide(d.parsed, d.res), d.res.failed.length ? "수정이 필요한 항목 " + d.res.failed.length + "건 안내 문구를 복사했습니다" : d.res.status === "pass" ? "전체 통과 안내 문구를 복사했습니다" : "확인 필요 항목 안내 문구를 복사했습니다");
+  });
+  $("planCopyAll").addEventListener("click", function () {
+    if (!state.planDocs.length) return;
+    copyText(planAllSummary(), "전체 요약을 복사했습니다 — 메신저에 붙여넣으세요");
+  });
+  $("examCopyAll").addEventListener("click", function () {
+    if (!state.examDocs.length) return;
+    copyText(examAllSummary(), "전체 요약을 복사했습니다 — 메신저에 붙여넣으세요");
+  });
+  $("planChecks").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-copy]"); if (!b) return;
+    var d = findDoc(state.planDocs, Number(b.dataset.doc)); if (!d) return;
+    var c = null; d.res.checks.forEach(function (x) { if (x.id === b.dataset.copy) c = x; });
+    if (!c) return;
+    var title = (d.parsed.grade || "학년 미상") + " " + (d.parsed.subject || "과목 미상");
+    copyText("[평가계획 검토 수정 안내] " + title + " · " + c.label + "\n" + c.guide + (c.source ? "\n근거: " + c.source : ""), "이 항목 안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
+  });
+  $("examChecks").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-copy]"); if (!b) return;
+    var d = findDoc(state.examDocs, Number(b.dataset.doc)); if (!d) return;
+    var c = null; d.res.checks.forEach(function (x) { if (x.id === b.dataset.copy) c = x; });
+    if (!c) return;
+    var title = (d.parsed.grade || "학년 미상") + " " + (d.parsed.subject || "과목 미상");
+    copyText("[고사원안 검토 수정 안내] " + title + " · " + c.label + "\n" + c.guide + (c.source ? "\n근거: " + c.source : ""), "이 항목 안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
+  });
+
+  function bindPlanManual() {
+    $("btnPlanManual").addEventListener("click", function () {
+      var d = findDoc(state.planDocs, state.planSel); if (!d) return;
+      var open = $("planManual").hidden;
+      $("planManual").hidden = !open;
+      $("btnPlanManual").setAttribute("aria-expanded", open ? "true" : "false");
+      $("btnPlanManual").textContent = open ? "값 직접 확인·수정 닫기" : "값 직접 확인·수정";
+      if (open) fillPlanManual(d);
+    });
+    ["pmExam", "pmPerf", "pmEssay", "pmSpecial", "pmCodes", "pmAreas", "pmDefPlan", "pmDefRubric", "pmSubject", "pmGrade"].forEach(function (id) {
+      $(id).addEventListener("input", function () {
+        if (id === "pmSubject") updatePlanManualHints($("pmSubject").value);
+        planManualApply();
+      });
+      $(id).addEventListener("change", function () {
+        if (id === "pmSubject") updatePlanManualHints($("pmSubject").value);
+        planManualApply();
+      });
+    });
+    $("btnPlanRestore").addEventListener("click", restorePlanManual);
+  }
+  function bindExamManual() {
+    $("btnExamManual").addEventListener("click", function () {
+      var d = findDoc(state.examDocs, state.examSel); if (!d) return;
+      var open = $("examManual").hidden;
+      $("examManual").hidden = !open;
+      $("btnExamManual").setAttribute("aria-expanded", open ? "true" : "false");
+      $("btnExamManual").textContent = open ? "값 직접 확인·수정 닫기" : "값 직접 확인·수정";
+      if (open) fillExamManual(d);
+    });
+    ["xmEasy", "xmNormal", "xmHard"].forEach(function (id) { $(id).addEventListener("input", examManualApply); });
+    $("xmItems").addEventListener("input", function (e) { if (e.target.matches("input")) examManualApply(); });
+    $("btnExamRestore").addEventListener("click", restoreExamManual);
+  }
+
+  /* ══════════════ ③ 성적분석 · 교과협의록 ══════════════ */
   function fullMeta() {
     return {
       year: "2027학년도", school: "주례중학교",
@@ -138,7 +687,66 @@
   });
   ["sentAnalysis", "sentAction", "sentGap"].forEach(function (id) { $(id).addEventListener("input", function () { autoGrow($(id)); scheduleSub(); }); });
 
-  /* ───────── 원본 .hwpx 양식 (IndexedDB 로컬 저장) ───────── */
+  /* ── 점수 파일 업로드 (나이스 엑셀 · CSV · 한글) ── */
+  function decodeCsv(buf) {
+    var u8 = new Uint8Array(buf);
+    var text = "";
+    try { text = new TextDecoder("utf-8").decode(u8); } catch (e) { text = ""; }
+    if (text.indexOf("\uFFFD") >= 0 || !text) {
+      try { text = new TextDecoder("euc-kr").decode(u8); } catch (e2) { /* 그대로 */ }
+    }
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    return text;
+  }
+  function filesLabelHtml(names) { return names.map(esc).join(", "); }
+  function showScoreFile(names, msg, ico) {
+    $("scoreFileBox").hidden = false;
+    $("scoreFileName").textContent = names.length === 1 ? names[0] : names[0] + " 외 " + (names.length - 1) + "개";
+    $("scoreFileMsg").textContent = msg;
+    $("scoreFileIco").textContent = ico;
+  }
+  async function handleScoreFiles(files) {
+    if (!files.length) return;
+    var all = [], names = [], nameCols = [], labels = [], ico = "X", hwpSkipped = false, failed = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      var ext = (String(f.name).split(".").pop() || "").toLowerCase();
+      if (ext === "hwp") { hwpSkipped = true; continue; }
+      if (["xlsx", "xls", "csv", "hwpx"].indexOf(ext) < 0) { failed.push(f.name); continue; }
+      try {
+        var buf = await f.arrayBuffer();
+        var r;
+        if (ext === "xlsx" || ext === "xls") r = A.scoresFromXlsx(buf);
+        else if (ext === "csv") r = A.scoresFromCsvText(decodeCsv(buf));
+        else { var doc = await X.load(buf); r = A.scoresFromHwpxDoc(doc); }
+        if (!r.rows.length) { failed.push(f.name); continue; }
+        names.push(f.name); if (ext === "csv") ico = "C"; else if (ext === "hwpx") ico = "한";
+        r.rows.forEach(function (x) { all.push(x); });
+        r.nameCols.forEach(function (n) { if (nameCols.indexOf(n) < 0) nameCols.push(n); });
+        if (r.scoreLabel && labels.indexOf(r.scoreLabel) < 0) labels.push(r.scoreLabel);
+      } catch (e) { failed.push(f.name); }
+    }
+    if (hwpSkipped) toast(OLD_HWP_MSG);
+    if (!all.length) {
+      if (failed.length && !hwpSkipped) toast("점수를 찾지 못했습니다: " + failed[0] + " — 머리글에 반·번호·성명·점수 열이 있는지 확인해 주세요");
+      return;
+    }
+    var seen = {}, rows = [];
+    all.forEach(function (r) { var k = r.cls + "-" + r.no; if (seen[k] && seen[k] === r.score) return; seen[k] = r.score; rows.push(r); });
+    $("scoreInput").value = A.scoreLines(rows);
+    renderStats();
+    var msgtxt = rows.length + "명 추출 · 이름 칸 자동 제외" + (nameCols.length ? " (" + nameCols.join("·") + " 열 무시)" : "") + (labels.length ? " · 점수 열: " + labels[0] : "");
+    showScoreFile(names, msgtxt, ico);
+    var subj = A.detectSubject("", names.join(" "));
+    if (subj) { $("inpExamSubject").value = subj; onMetaChange(); }
+    toast(rows.length + "명 추출 — 이름 칸은 버리고 반·번호·점수만 채웠습니다");
+  }
+  $("scoreFileClear").addEventListener("click", function () {
+    $("scoreFileBox").hidden = true; $("scoreInput").value = ""; renderStats(); toast("올린 점수 파일을 비웠습니다");
+  });
+  bindDropzone($("scoreDrop"), $("scoreFileInput"), handleScoreFiles);
+
+  /* ───────── 교과협의록 원본 .hwpx 양식 (IndexedDB 로컬 저장) ───────── */
   var DB_NAME = "jurye-eval-helper", STORE = "files", KEY = "template", LS_KEY = "juryeEvalHelperTemplate";
   function idbOpen() {
     return new Promise(function (res, rej) {
@@ -251,7 +859,7 @@
 
   async function applyTemplateFile(file) {
     if (!file) return;
-    if (/\.hwp$/i.test(file.name)) { toast("옛 .hwp는 한글에서 .hwpx로 저장한 뒤 올려 주세요"); return; }
+    if (/\.hwp$/i.test(file.name)) { toast(OLD_HWP_MSG); return; }
     if (!/\.hwpx$/i.test(file.name)) { toast(".hwpx 파일만 양식으로 쓸 수 있습니다"); return; }
     try {
       var buf = await file.arrayBuffer();
@@ -289,7 +897,7 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
   }
   async function onDownload() {
-    if (!state.stats) { toast("먼저 점수를 붙여넣어 주세요"); return; }
+    if (!state.stats) { toast("먼저 점수를 붙여넣거나 파일을 올려 주세요"); return; }
     var V = buildV();
     var sent = currentSentences();
     try {
@@ -316,152 +924,6 @@
   }
   $("btnDownload").addEventListener("click", onDownload);
 
-  /* ───────── 탭 ① 평가계획 · 원안 검토 ───────── */
-  var ITEM_DEFAULTS = { 2: [5, 2, 0], 3: [3, 4, 0], 4: [1, 4, 1], 5: [0, 2, 3] };
-  function initSubjectChips() {
-    $("subjChips").innerHTML = E.SUBJECTS.map(function (s) {
-      return '<button type="button" class="chip-btn' + (s.id === state.plan.subject ? " is-on" : "") + '" data-subj="' + esc(s.id) + '" aria-pressed="' + (s.id === state.plan.subject) + '">' + esc(s.id) + "</button>";
-    }).join("");
-  }
-  function initItems() {
-    var host = $("diffItems"), html = host.innerHTML;
-    [2, 3, 4, 5].forEach(function (p) {
-      var d = ITEM_DEFAULTS[p];
-      html += '<div class="item-row" data-p="' + p + '"><span class="ip">' + p + '점</span>' +
-        '<div class="inp"><input type="number" min="0" max="60" step="1" data-lvl="e" value="' + d[0] + '" aria-label="' + p + '점 쉬움 문항 수"></div>' +
-        '<div class="inp"><input type="number" min="0" max="60" step="1" data-lvl="n" value="' + d[1] + '" aria-label="' + p + '점 보통 문항 수"></div>' +
-        '<div class="inp"><input type="number" min="0" max="60" step="1" data-lvl="h" value="' + d[2] + '" aria-label="' + p + '점 어려움 문항 수"></div></div>';
-    });
-    host.innerHTML = html;
-  }
-  function readItems() {
-    var rows = [];
-    document.querySelectorAll("#diffItems .item-row").forEach(function (row) {
-      rows.push({
-        p: Number(row.dataset.p),
-        e: Number(row.querySelector('[data-lvl="e"]').value) || 0,
-        n: Number(row.querySelector('[data-lvl="n"]').value) || 0,
-        h: Number(row.querySelector('[data-lvl="h"]').value) || 0
-      });
-    });
-    return rows;
-  }
-  function readPlan() {
-    return {
-      grade: state.plan.grade, subject: state.plan.subject,
-      exam: $("inpExam").value, perf: $("inpPerf").value, essay: $("inpEssay").value,
-      codes: $("inpCodes").value, areas: $("inpAreas").value,
-      dPlan: $("inpDefPlan").value, dRubric: $("inpDefRubric").value,
-      special: $("inpSpecial").value,
-      diff: { easy: $("inpDiffEasy").value, normal: $("inpDiffNormal").value, hard: $("inpDiffHard").value },
-      items: readItems()
-    };
-  }
-
-  function applySubjectUI() {
-    var s = E.getSubject(state.plan.subject);
-    $("essayHint").textContent = s.essay ? "기준 40% 이상 · 지필 만점 대비" : "교과협의회 결정 · 기준 없음";
-    $("codeHint").textContent = "[" + (s.code ? s.code[0] : "9과") + "01-01] 형식";
-    if (s.special) {
-      $("specialField").hidden = false; $("specialNone").hidden = true;
-      $("specialLabel").textContent = s.special.inputLabel;
-      $("specialHint").textContent = "기준 " + (s.special.kind === "min" ? s.special.min + "% 이상" : s.special.max + "% 이내");
-      var v = state.plan.specialValues[s.id];
-      $("inpSpecial").value = (v == null ? "" : v);
-      $("specialNote").textContent = s.special.rule + " (" + s.special.src + ")" + (s.special.note ? " · " + s.special.note : "");
-    } else {
-      $("specialField").hidden = true; $("specialNone").hidden = false;
-      $("specialNone").innerHTML = "<b>" + esc(s.id) + "</b>은(는) 시행지침에 교과별 추가 비중 기준이 없습니다 — 공통 기준만 적용합니다." + (s.note ? " (" + esc(s.note) + ")" : "");
-    }
-    var card = E.subjectCard(s.id);
-    $("criteriaTitle").textContent = card.title;
-    $("criteriaList").innerHTML = card.lines.map(function (l) {
-      return '<li class="' + (l.strong ? "strong" : l.soft ? "soft" : "") + '"><p>' + esc(l.text) + '</p><span>' + esc(l.src) + "</span></li>";
-    }).join("");
-  }
-
-  function checkHTML(c) {
-    var idx = state.lastReview.checks.indexOf(c);
-    return '<div class="check ' + (c.ok ? "pass" : "fail") + '" data-check="' + esc(c.id) + '">' +
-      '<div class="chk-top"><span class="chk-ico">' + (c.ok ? "✓" : "!") + '</span><span class="chk-label">' + esc(c.label) + "</span></div>" +
-      '<div class="chk-val">' + esc(c.value) + "</div>" +
-      '<div class="chk-detail">' + esc(c.detail) + "</div>" +
-      (!c.ok ? '<div class="chk-guide">↳ ' + esc(c.short) + '</div><div class="chk-foot"><button class="btn btn--copy" type="button" data-copy="' + idx + '">이 항목 안내 복사</button></div>' : "") +
-      '<div class="chk-src">근거: ' + esc(c.source || "") + "</div>" +
-      "</div>";
-  }
-
-  function renderPlan() {
-    var p = readPlan();
-    var rv = E.reviewPlan(p);
-    state.lastReview = rv; state.lastPlan = p;
-    $("revTotal").textContent = rv.total + "항목";
-    $("revBig").innerHTML = "<em>" + rv.passed + "</em> / " + rv.total + " 통과";
-    var badge = $("revBadge");
-    if (rv.failed.length) { badge.textContent = rv.failed.length + "건 수정 필요"; badge.className = "rev-badge bad"; }
-    else { badge.textContent = "모두 통과 · 제출 가능"; badge.className = "rev-badge ok"; }
-    var gp = rv.groups[0], ge = rv.groups[1];
-    $("grpPlan").textContent = gp.passed + " / " + gp.total;
-    $("grpExam").textContent = ge.passed + " / " + ge.total;
-    $("checksPlan").innerHTML = gp.checks.map(checkHTML).join("");
-    $("checksExam").innerHTML = ge.checks.map(checkHTML).join("");
-  }
-
-  $("segGrade").addEventListener("click", function (e) {
-    var b = e.target.closest("button"); if (!b) return;
-    state.plan.grade = b.dataset.v;
-    $("segGrade").querySelectorAll("button").forEach(function (x) { var on = x === b; x.classList.toggle("is-on", on); x.classList.toggle("acc", on); });
-    renderPlan();
-  });
-  $("subjChips").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-subj]"); if (!b) return;
-    var prev = state.plan.subject, next = b.dataset.subj;
-    if (prev === next) return;
-    var cur = E.getSubject(prev);
-    if (cur.special) state.plan.specialValues[prev] = $("inpSpecial").value;
-    state.plan.subject = next;
-    $("subjChips").querySelectorAll(".chip-btn").forEach(function (x) { var on = x === b; x.classList.toggle("is-on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
-    if ($("inpCodes").value.trim() === E.sampleCodes(prev)) $("inpCodes").value = E.sampleCodes(next);
-    applySubjectUI();
-    renderPlan();
-    var s = E.getSubject(next);
-    toast(next + "과 기준으로 전환 — " + (s.special ? s.special.short + " " + (s.special.kind === "min" ? s.special.min + "% 이상" : s.special.max + "% 이내") : "공통 기준 적용"));
-  });
-  ["inpExam", "inpPerf", "inpEssay", "inpCodes", "inpAreas", "inpDefPlan", "inpDefRubric", "inpSpecial", "inpDiffEasy", "inpDiffNormal", "inpDiffHard"].forEach(function (id) {
-    $(id).addEventListener("input", function () { if (id === "inpSpecial") state.plan.specialValues[state.plan.subject] = $("inpSpecial").value; renderPlan(); });
-  });
-  $("diffItems").addEventListener("input", function (e) { if (e.target.matches("input")) renderPlan(); });
-  $("btnRatioFromItems").addEventListener("click", function () {
-    var r = E.ratioFromItems(readItems());
-    if (!r) { toast("배점별 문항 수를 먼저 입력해 주세요"); return; }
-    $("inpDiffEasy").value = r.easy; $("inpDiffNormal").value = r.normal; $("inpDiffHard").value = r.hard;
-    renderPlan();
-    toast("문항표의 배점 합으로 난이도 비율을 채웠습니다 (" + r.easy + " · " + r.normal + " · " + r.hard + "%)");
-  });
-
-  function copyText(text, okMsg) {
-    function fallback() {
-      var ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      var ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      ta.remove(); toast(ok ? okMsg : "복사하지 못했습니다 — 문구를 길게 눌러 직접 복사해 주세요");
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, fallback);
-    } else fallback();
-  }
-  function onCopyClick(e) {
-    var b = e.target.closest("[data-copy]"); if (!b) return;
-    var c = state.lastReview.checks[Number(b.dataset.copy)];
-    var head = "[평가계획·원안 검토 수정 안내] " + state.lastPlan.grade + " " + state.lastPlan.subject + " · " + c.label;
-    copyText(head + "\n" + c.guide + (c.source ? "\n근거: " + c.source : ""), "안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
-  }
-  $("checksPlan").addEventListener("click", onCopyClick);
-  $("checksExam").addEventListener("click", onCopyClick);
-  $("btnCopyGuide").addEventListener("click", function () {
-    copyText(E.guidanceText(state.lastPlan, state.lastReview), state.lastReview.failed.length ? "걸린 항목 " + state.lastReview.failed.length + "건 안내 문구를 복사했습니다" : "전체 통과 안내 문구를 복사했습니다");
-  });
-
   /* ───────── 시작 ───────── */
   async function initTemplate() {
     var saved = null;
@@ -475,11 +937,13 @@
     refreshTemplateUI();
   }
 
-  initSubjectChips();
-  initItems();
+  initPlanSubjectSelect();
+  bindPlanManual();
+  bindExamManual();
+  switchTab("plan");
   $("scoreInput").value = E.sampleText();
   renderStats();
-  applySubjectUI();
-  renderPlan();
   initTemplate();
+  renderPlanAll(true);
+  renderExamAll(true);
 })();
