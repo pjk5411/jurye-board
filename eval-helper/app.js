@@ -23,10 +23,10 @@
   function parseNumList(s) { return splitList(s).map(function (x) { var v = parseFloat(x); return isFinite(v) ? v : null; }).filter(function (v) { return v != null; }); }
   function range1(n) { var a = []; for (var i = 1; i <= n; i++) a.push(i); return a; }
 
-  /* 검토 기준 학년도 — 2014학년도부터 올해+1학년도까지 고를 수 있고, 기본값은 올해입니다. */
+  /* 검토 기준 학년도 — 2014~2047학년도 범위를 ◀ ▶ 스텝퍼와 숫자 직접 입력으로 고르고, 기본값은 올해입니다. */
   var NOW_YEAR = new Date().getFullYear();
   var YEAR_MIN = 2014;
-  var YEAR_MAX = Math.max(2027, NOW_YEAR + 1);
+  var YEAR_MAX = Math.max(2047, NOW_YEAR + 1);
 
   var state = {
     tab: "plan",
@@ -344,17 +344,24 @@
     renderPlanSummary();
   }
 
-  /* ── 검토 기준(학년도·학기) ── */
+  /* ── 검토 기준(학년도·학기) — ◀ 2026학년도 ▶ 스텝퍼 + 숫자 직접 입력 ── */
   function allYears() { var a = []; for (var y = YEAR_MAX; y >= YEAR_MIN; y--) a.push(String(y)); return a; }
+  function clampYear(n) { n = Math.round(n); return Math.min(YEAR_MAX, Math.max(YEAR_MIN, n)); }
+  function parseYear(raw) {
+    var t = String(raw == null ? "" : raw).trim();
+    if (!/^\d+$/.test(t)) return NaN;
+    var n = parseInt(t, 10);
+    return isFinite(n) ? n : NaN;
+  }
   function buildYearControls() {
     var years = allYears();
-    $("targetYearAll").innerHTML = years.map(function (y) {
-      return '<option value="' + y + '">' + y + '학년도</option>';
-    }).join("");
-    $("targetYearAll").setAttribute("aria-label", "전체 학년도 선택 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
     $("pmYear").innerHTML = '<option value="">표기 없음</option>' + years.map(function (y) {
       return '<option value="' + y + '">' + y + '학년도</option>';
     }).join("");
+    var inp = $("targetYearInput");
+    inp.setAttribute("min", String(YEAR_MIN)); inp.setAttribute("max", String(YEAR_MAX));
+    inp.setAttribute("aria-label", "학년도 직접 입력 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
+    $("targetYearStepper").setAttribute("aria-label", "검토 기준 학년도 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
   }
   function syncTargetUI() {
     var year = state.target.year, sem = state.target.semester;
@@ -363,7 +370,11 @@
       x.classList.toggle("is-on", on); x.classList.toggle("acc", on);
       x.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    var sel = $("targetYearAll"); if (sel.value !== year) sel.value = year;
+    var inp = $("targetYearInput"); if (inp.value !== String(year)) inp.value = year;
+    var n = Number(year);
+    $("targetYearPrev").disabled = !(n > YEAR_MIN);
+    $("targetYearNext").disabled = !(n < YEAR_MAX);
+    $("targetYearStepper").dataset.year = String(year);
     $("targetNote").textContent = "기준: " + targetLabel();
   }
   function setTarget(year, sem) {
@@ -382,8 +393,33 @@
         toast("검토 기준 " + targetLabel() + " 적용 — 주의 " + c.fail + " · 확인 필요 " + c.check);
       }
     }
-    $("targetYearAll").addEventListener("change", function () {
-      if (this.value) applyTarget(this.value, null);
+    function stepYear(delta) {
+      var cur = Number(state.target.year); if (!isFinite(cur)) cur = NOW_YEAR;
+      var nxt = clampYear(cur + delta);
+      if (nxt !== cur) applyTarget(String(nxt), null);
+    }
+    function commitYearInput() {
+      var inp = $("targetYearInput");
+      var typed = parseYear(inp.value);
+      if (!isFinite(typed)) { /* 빈칸·숫자가 아니면 직전 유효 연도로 안전 복귀 */
+        syncTargetUI();
+        toast("학년도는 " + YEAR_MIN + "~" + YEAR_MAX + " 사이 숫자로 넣어 주세요 — " + state.target.year + "학년도로 되돌렸습니다");
+        return;
+      }
+      var nxt = clampYear(typed);
+      if (String(nxt) !== String(state.target.year)) applyTarget(String(nxt), null);
+      else syncTargetUI(); /* 입력칸 표기를 유효 연도로 정리(예: 02026) */
+      if (nxt !== typed) toast("학년도는 " + YEAR_MIN + "~" + YEAR_MAX + " 범위라 " + nxt + "학년도로 맞췄습니다");
+    }
+    $("targetYearPrev").addEventListener("click", function () { stepYear(-1); });
+    $("targetYearNext").addEventListener("click", function () { stepYear(1); });
+    var yin = $("targetYearInput");
+    yin.addEventListener("change", commitYearInput);
+    yin.addEventListener("blur", commitYearInput);
+    yin.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); commitYearInput(); this.blur(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); stepYear(1); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); stepYear(-1); }
     });
     $("segTargetSem").addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b) return;
