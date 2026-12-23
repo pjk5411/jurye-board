@@ -27,8 +27,6 @@
   var NOW_YEAR = new Date().getFullYear();
   var YEAR_MIN = 2014;
   var YEAR_MAX = Math.max(2027, NOW_YEAR + 1);
-  var QUICK_YEARS = [];
-  for (var qy = NOW_YEAR - 2; qy <= NOW_YEAR + 1; qy++) { if (qy >= YEAR_MIN && qy <= YEAR_MAX) QUICK_YEARS.push(String(qy)); }
 
   var state = {
     tab: "plan",
@@ -349,9 +347,6 @@
   /* ── 검토 기준(학년도·학기) ── */
   function allYears() { var a = []; for (var y = YEAR_MAX; y >= YEAR_MIN; y--) a.push(String(y)); return a; }
   function buildYearControls() {
-    $("segTargetYear").innerHTML = QUICK_YEARS.map(function (y) {
-      return '<button type="button" data-v="' + y + '">' + y + '학년도</button>';
-    }).join("");
     var years = allYears();
     $("targetYearAll").innerHTML = years.map(function (y) {
       return '<option value="' + y + '">' + y + '학년도</option>';
@@ -363,12 +358,10 @@
   }
   function syncTargetUI() {
     var year = state.target.year, sem = state.target.semester;
-    ["segTargetYear", "segTargetSem"].forEach(function (id) {
-      $(id).querySelectorAll("button").forEach(function (x) {
-        var on = (id === "segTargetYear" ? x.dataset.v === year : x.dataset.v === sem);
-        x.classList.toggle("is-on", on); x.classList.toggle("acc", on);
-        x.setAttribute("aria-pressed", on ? "true" : "false");
-      });
+    $("segTargetSem").querySelectorAll("button").forEach(function (x) {
+      var on = x.dataset.v === sem;
+      x.classList.toggle("is-on", on); x.classList.toggle("acc", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
     });
     var sel = $("targetYearAll"); if (sel.value !== year) sel.value = year;
     $("targetNote").textContent = "기준: " + targetLabel();
@@ -389,10 +382,6 @@
         toast("검토 기준 " + targetLabel() + " 적용 — 주의 " + c.fail + " · 확인 필요 " + c.check);
       }
     }
-    $("segTargetYear").addEventListener("click", function (e) {
-      var b = e.target.closest("button"); if (!b) return;
-      applyTarget(b.dataset.v, null);
-    });
     $("targetYearAll").addEventListener("change", function () {
       if (this.value) applyTarget(this.value, null);
     });
