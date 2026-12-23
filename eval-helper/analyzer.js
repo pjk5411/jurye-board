@@ -446,7 +446,7 @@
       totalText: et ? et.totalText : "",
       codesPerf: codesPerf, codesAll: codesAll,
       defaultScore: defaultScore, defaultsFound: defs,
-      text: doc.text || ""
+      text: doc.text || "", _loc: docLocIndex(doc)
     };
     parsed.missing = {
       table: !et,
@@ -659,7 +659,7 @@
       ratioTotal: ratios.length ? ratios.reduce(function (a, b) { return a + b; }, 0) : NaN,
       codes: uniq(projects.reduce(function (a, p) { return a.concat(p.codes || []); }, [])),
       statedDefaults: stated, statedDefault: stated.length ? stated[0] : NaN,
-      text: doc.text || ""
+      text: doc.text || "", _loc: docLocIndex(doc)
     };
     parsed.missing = {
       projects: projects.length === 0,
@@ -672,11 +672,70 @@
   }
 
   /* ══════════════ ① 교차검증 (실전 7대 점검) ══════════════ */
+  /* ── 오류 위치 표시 도우미 ──
+     loc = { role: "시험지"|"평가계획서"|"채점기준표"…, page: "약 7쪽"|"p.2"|"사진 1", where: "[서답형8] 머리말"|"표 4행", excerpt: "원문 발췌" } */
+  function exOf(s, n) {
+    var t = clean(String(s == null ? "" : s).replace(/\n/g, " ").replace(/\s*\|\s*/g, " · "));
+    n = n || 76; return t.length > n ? t.slice(0, n - 1) + "…" : t;
+  }
+  function mkLoc(role, pageText, where, excerptText) {
+    return { role: role || "", page: pageText || "", where: where || "", excerpt: exOf(excerptText, 76) };
+  }
+  function locLine(l) {
+    var head = [l.role, l.page, l.where].filter(Boolean).join(" · ");
+    return head + (l.excerpt ? " — \"" + l.excerpt + "\"" : "");
+  }
+  function locsDedupe(list) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (l) { if (!l) return; var k = locLine(l); if (k && !seen[k]) { seen[k] = 1; out.push(l); } });
+    return out;
+  }
+  function locCopyLines(locs) { return (locs || []).map(function (l) { return "   위치: " + locLine(l); }); }
+  function escRe(s) { return String(s == null ? "" : s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  /* 문서 블록 → 찾기용 색인(문단 P · 표 행 R, 쪽 표기 포함) */
+  function docLocIndex(doc) {
+    if (!doc) return { P: [], R: [] };
+    if (doc._locIdx) return doc._locIdx;
+    var P = [], R = [];
+    (doc.blocks || []).forEach(function (b, bi) {
+      if (b.type === "p") {
+        String(b.text || "").split("\n").forEach(function (l) { var t = clean(l); if (t) P.push({ text: t, page: b.pageText || "", block: bi }); });
+      } else if (b.type === "tbl") {
+        var tb = (doc.tables || [])[b.table]; if (!tb) return;
+        (tb.rowTexts || []).forEach(function (rt, ri) { if (rt) R.push({ text: rt.replace(/\s*\|\s*/g, " · "), page: b.pageText || "", block: bi, row: ri }); });
+      }
+    });
+    var idx = { P: P, R: R };
+    try { doc._locIdx = idx; } catch (e) { /* 무시 */ }
+    return idx;
+  }
+  /* 색인에서 정규식에 맞는 첫 위치를 찾는다. opt.order: "p"(문단 먼저) | "r"(표 먼저, 기본) */
+  function locFromIdx(idx, role, re, opt) {
+    if (!idx) return null;
+    opt = opt || {};
+    function hitP() {
+      for (var i = 0; i < idx.P.length; i++) if (re.test(idx.P[i].text)) return mkLoc(role, idx.P[i].page, opt.where || "", idx.P[i].text);
+      return null;
+    }
+    function hitR() {
+      for (var i = 0; i < idx.R.length; i++) if (re.test(idx.R[i].text)) return mkLoc(role, idx.R[i].page, (opt.tableName || "표") + " " + (idx.R[i].row + 1) + "행", idx.R[i].text);
+      return null;
+    }
+    if (opt.order === "p") return hitP() || hitR();
+    return hitR() || hitP();
+  }
+  function locFromDoc(doc, role, re, opt) { return locFromIdx(docLocIndex(doc), role, re, opt); }
+  function locFirstIdx(idx, role, res, opt) {
+    for (var i = 0; i < res.length; i++) { var l = locFromIdx(idx, role, res[i], opt); if (l) return l; }
+    return null;
+  }
+
   function mkCheck(id, label, status, value, detail, opt) {
     opt = opt || {};
     return {
       id: id, label: label, ok: status === "pass", unknown: status === "check", status: status,
-      value: value || "", detail: detail || "", short: opt.short || "", guide: opt.guide || "", tag: opt.tag || "", source: opt.source || ""
+      value: value || "", detail: detail || "", short: opt.short || "", guide: opt.guide || "", tag: opt.tag || "", source: opt.source || "",
+      locations: locsDedupe(opt.locations || [])
     };
   }
   /* 요약 줄에 같은 사유 태그가 여러 번 이어 붙지 않도록 순서를 유지한 채 중복을 제거합니다. */
@@ -712,33 +771,34 @@
 
     /* ① 학년도·학기·타학년 혼입 */
     function checkPeriod() {
-      var issues = [], unknowns = [], info = [];
+      var issues = [], unknowns = [], info = [], locs = [];
+      function Lp(d, nm, re, opt) { var l = locFromIdx(d && d._loc, nm === "평가계획서" ? "평가계획서" : "세부계획", re, opt || { order: "p" }); if (l) locs.push(l); return l; }
       [[plan, "평가계획서"], [detail, "수행평가 세부계획"]].forEach(function (pair) {
         var d = pair[0], nm = pair[1]; if (!d) return;
-        if (!d.year) unknowns.push(nm + ": 학년도 표기 없음");
-        else if (String(d.year) !== ty) issues.push(nm + " " + d.year + "학년도 → 기준 " + ty + "학년도 (다른 연도 복붙 오기재 의심)");
+        if (!d.year) { unknowns.push(nm + ": 학년도 표기 없음"); Lp(d, nm, /20\d{2}\s*학년도|학년도/, { order: "p", where: "문서 제목" }); }
+        else if (String(d.year) !== ty) { issues.push(nm + " " + d.year + "학년도 → 기준 " + ty + "학년도 (다른 연도 복붙 오기재 의심)"); Lp(d, nm, new RegExp(escRe(d.year) + "\\s*학년도"), { order: "p", where: "문서 제목" }); }
         if (!d.semester) unknowns.push(nm + ": 학기 표기 없음");
-        else if (d.semester !== ts) issues.push(nm + " " + d.semester + " → 기준 " + ts);
+        else if (d.semester !== ts) { issues.push(nm + " " + d.semester + " → 기준 " + ts); Lp(d, nm, new RegExp(escRe(d.semester)), { order: "p" }); }
         if (!d.grade) unknowns.push(nm + ": 학년 표기 없음");
         var fm = d.fileMeta || {}, tm = d.textMeta || {};
-        if (fm.year && tm.year && fm.year !== tm.year) issues.push(nm + ": 파일명 " + fm.year + "학년도 ↔ 문서 제목 " + tm.year + "학년도 불일치");
-        if (fm.grade && tm.grade && fm.grade !== tm.grade) issues.push(nm + ": 파일명 " + fm.grade + " ↔ 문서 제목 " + tm.grade + " 불일치 (타학년 혼입 의심)");
-        if (fm.semester && tm.semester && fm.semester !== tm.semester) issues.push(nm + ": 파일명 " + fm.semester + " ↔ 문서 제목 " + tm.semester + " 불일치");
+        if (fm.year && tm.year && fm.year !== tm.year) { issues.push(nm + ": 파일명 " + fm.year + "학년도 ↔ 문서 제목 " + tm.year + "학년도 불일치"); Lp(d, nm, new RegExp(escRe(tm.year) + "\\s*학년도"), { order: "p", where: "문서 제목" }); }
+        if (fm.grade && tm.grade && fm.grade !== tm.grade) { issues.push(nm + ": 파일명 " + fm.grade + " ↔ 문서 제목 " + tm.grade + " 불일치 (타학년 혼입 의심)"); Lp(d, nm, new RegExp(escRe(tm.grade)), { order: "p", where: "문서 제목" }); }
+        if (fm.semester && tm.semester && fm.semester !== tm.semester) { issues.push(nm + ": 파일명 " + fm.semester + " ↔ 문서 제목 " + tm.semester + " 불일치"); Lp(d, nm, new RegExp(escRe(tm.semester)), { order: "p", where: "문서 제목" }); }
         var gf = d.gradesFound || {};
-        Object.keys(gf).forEach(function (g) { if (g !== d.grade && gf[g] > 0) issues.push(nm + ": 문서 안에 타학년(" + g + ") " + gf[g] + "회 혼입"); });
+        Object.keys(gf).forEach(function (g) { if (g !== d.grade && gf[g] > 0) { issues.push(nm + ": 문서 안에 타학년(" + g + ") " + gf[g] + "회 혼입"); Lp(d, nm, new RegExp(escRe(g)), { order: "p" }); } });
         var sf = d.semestersFound || {};
-        Object.keys(sf).forEach(function (s) { if (s !== d.semester && sf[s] > 0) issues.push(nm + ": 문서 안에 다른 학기(" + s + ") " + sf[s] + "회 혼입"); });
+        Object.keys(sf).forEach(function (s) { if (s !== d.semester && sf[s] > 0) { issues.push(nm + ": 문서 안에 다른 학기(" + s + ") " + sf[s] + "회 혼입"); Lp(d, nm, new RegExp(escRe(s)), { order: "p" }); } });
         var yf = d.yearsFound || {};
-        Object.keys(yf).forEach(function (y) { if (String(y) !== String(d.year) && yf[y] > 0) issues.push(nm + ": 문서 안에 다른 학년도(" + y + "학년도) " + yf[y] + "회"); });
+        Object.keys(yf).forEach(function (y) { if (String(y) !== String(d.year) && yf[y] > 0) { issues.push(nm + ": 문서 안에 다른 학년도(" + y + "학년도) " + yf[y] + "회"); Lp(d, nm, new RegExp(escRe(String(y)) + "\\s*학년도"), { order: "p" }); } });
         info.push(nm + ": " + (d.year || "?") + "학년도 " + (d.semester || "?") + " " + (d.grade || "?") + " " + (d.subject || "?"));
       });
       if (plan && detail) {
-        if (plan.grade && detail.grade && plan.grade !== detail.grade) issues.push("평가계획서(" + plan.grade + ") ↔ 세부계획(" + detail.grade + ") 학년 불일치 — 타학년 세부계획 혼입 의심");
-        if (plan.semester && detail.semester && plan.semester !== detail.semester) issues.push("평가계획서(" + plan.semester + ") ↔ 세부계획(" + detail.semester + ") 학기 불일치");
-        if (plan.year && detail.year && String(plan.year) !== String(detail.year)) issues.push("평가계획서(" + plan.year + ") ↔ 세부계획(" + detail.year + ") 학년도 불일치");
-        if (plan.subject && detail.subject && plan.subject !== detail.subject) issues.push("평가계획서(" + plan.subject + ") ↔ 세부계획(" + detail.subject + ") 과목 불일치");
+        if (plan.grade && detail.grade && plan.grade !== detail.grade) { issues.push("평가계획서(" + plan.grade + ") ↔ 세부계획(" + detail.grade + ") 학년 불일치 — 타학년 세부계획 혼입 의심"); Lp(plan, "평가계획서", new RegExp(escRe(plan.grade)), { order: "p" }); Lp(detail, "수행평가 세부계획", new RegExp(escRe(detail.grade)), { order: "p" }); }
+        if (plan.semester && detail.semester && plan.semester !== detail.semester) { issues.push("평가계획서(" + plan.semester + ") ↔ 세부계획(" + detail.semester + ") 학기 불일치"); Lp(plan, "평가계획서", new RegExp(escRe(plan.semester)), { order: "p" }); Lp(detail, "수행평가 세부계획", new RegExp(escRe(detail.semester)), { order: "p" }); }
+        if (plan.year && detail.year && String(plan.year) !== String(detail.year)) { issues.push("평가계획서(" + plan.year + ") ↔ 세부계획(" + detail.year + ") 학년도 불일치"); Lp(plan, "평가계획서", new RegExp(escRe(plan.year) + "\\s*학년도"), { order: "p" }); Lp(detail, "수행평가 세부계획", new RegExp(escRe(detail.year) + "\\s*학년도"), { order: "p" }); }
+        if (plan.subject && detail.subject && plan.subject !== detail.subject) { issues.push("평가계획서(" + plan.subject + ") ↔ 세부계획(" + detail.subject + ") 과목 불일치"); Lp(plan, "평가계획서", new RegExp(escRe(plan.subject)), { order: "p" }); Lp(detail, "수행평가 세부계획", new RegExp(escRe(detail.subject)), { order: "p" }); }
       }
-      if ((plan && plan.mixed) || (detail && detail.mixed)) issues.push("한 파일에 평가계획과 수행평가 세부계획이 함께 들어 있음 — 두 문서로 분리해 주세요");
+      if ((plan && plan.mixed) || (detail && detail.mixed)) { issues.push("한 파일에 평가계획과 수행평가 세부계획이 함께 들어 있음 — 두 문서로 분리해 주세요"); locs.push(locFromIdx((plan || detail)._loc, "평가계획서", /평가\s*개요|수행평가\s*세부\s*계획|교수\s*[·ㆍ]?\s*학습|평가계획/, { order: "p" })); }
       issues = uniq(issues); unknowns = uniq(unknowns);
       var val = "기준 " + ty + "학년도 " + ts + " · " + info.join(" / ");
       var ptag = "";
@@ -747,11 +807,11 @@
       else if (issues.some(function (x) { return /타학년|학년 불일치/.test(x); })) ptag = "타학년 혼입";
       else if (issues.length) ptag = issues[0].length > 24 ? issues[0].slice(0, 24) + "…" : issues[0];
       if (issues.length) return mkCheck("period", "① 학년도·학기·타학년 혼입", "fail", val, issues.join(" · "),
-        { short: "학년도·학기·타학년 표기를 기준(" + ty + "학년도 " + ts + ")에 맞춰 주세요.", tag: ptag,
+        { short: "학년도·학기·타학년 표기를 기준(" + ty + "학년도 " + ts + ")에 맞춰 주세요.", tag: ptag, locations: locs,
           guide: "검토 기준은 " + ty + "학년도 " + ts + "인데 문서에서 다음이 확인되었습니다 — " + issues.join(" / ") + ". 문서의 학년도·학기·학년을 기준에 맞게 고쳐 주세요(다른 학년도 파일을 복사해 두고 연도만 남긴 경우 오기재로 잡힙니다).",
           source: "검토 기준 설정 · 문서 제목/파일명 대조" });
       if (unknowns.length) return mkCheck("period", "① 학년도·학기·타학년 혼입", "check", val, "자동으로 확인하지 못한 표기: " + unknowns.join(" · "),
-        { short: "학년도·학기·학년 표기를 직접 확인해 주세요.", tag: "표기 확인 필요", guide: "문서에서 학년도·학기·학년 표기를 일부 찾지 못했습니다 — " + unknowns.join(", ") + ". 값 직접 확인·수정에서 채워 주세요.", source: "검토 기준 설정" });
+        { short: "학년도·학기·학년 표기를 직접 확인해 주세요.", tag: "표기 확인 필요", locations: locs, guide: "문서에서 학년도·학기·학년 표기를 일부 찾지 못했습니다 — " + unknowns.join(", ") + ". 값 직접 확인·수정에서 채워 주세요.", source: "검토 기준 설정" });
       return mkCheck("period", "① 학년도·학기·타학년 혼입", "pass", val, "기준 학년도·학기와 일치하고 다른 학년·학기 혼입이 없습니다.",
         { source: "검토 기준 설정 · 문서 제목/파일명 대조" });
     }
@@ -770,6 +830,9 @@
       var isEssaySubj = !!(E.getSubject(subj) && E.getSubject(subj).essay);
       var areasCount = plan.areas.length;
       var perfAreaCount = plan.perfAreas.length;
+      var ratioBaseLoc = locFromIdx(plan._loc, "평가계획서", /지필\s*평가|수행\s*평가|반영\s*비율|평가\s*영역/, { tableName: "평가표" });
+      var essayLoc = locFromIdx(plan._loc, "평가계획서", /서\s*[·ㆍ]?\s*논술/, { tableName: "평가표" }) || locFromIdx(plan._loc, "평가계획서", /서\s*[·ㆍ]?\s*논술/, { order: "p" });
+      var perfAreaLoc = locFromIdx(plan._loc, "평가계획서", new RegExp(escRe((plan.perfAreas[0] || {}).name || "수행")), { tableName: "평가표" });
 
       // 자유학기제
       if (examCount === 0 && !hasW) {
@@ -796,7 +859,7 @@
         if (ok0) return mkCheck("ratio", label, "pass", val0, (isNoExamSubj ? "지필 0회 과목(" + subj + ")으로 수행 100%·영역 2개 이상 기준을 충족합니다." : "지필 없이 수행만으로 산출하며 수행 100%·영역 2개 이상을 충족합니다."),
           { source: "시행지침 2.평가방법 다.11) · 지필 0회 과목" });
         return mkCheck("ratio", label, "fail", val0, why0.join(" · "),
-          { short: "지필 0회 과목은 수행평가 100%·최소 2개 영역 이상으로 편성해 주세요.", tag: why0[0], guide: "지필 0회(수행만 산출) 기준에서 " + why0.join(", ") + "입니다. 수행평가 100%, 최소 2개 영역 이상으로 편성해 주세요(도덕·기술·가정·정보·체육·음악·미술·시사토론·진로).", source: "시행지침 2.평가방법 다.11)" });
+          { short: "지필 0회 과목은 수행평가 100%·최소 2개 영역 이상으로 편성해 주세요.", tag: why0[0], locations: [ratioBaseLoc, perfAreaLoc], guide: "지필 0회(수행만 산출) 기준에서 " + why0.join(", ") + "입니다. 수행평가 100%, 최소 2개 영역 이상으로 편성해 주세요(도덕·기술·가정·정보·체육·음악·미술·시사토론·진로).", source: "시행지침 2.평가방법 다.11)" });
       }
       // 지필 1회
       if (examCount === 1) {
@@ -818,9 +881,9 @@
         }
         var val1 = "지필 1회(" + (exName || "기말") + ") " + (isFinite(eT) ? trimNum(eT) : "?") + "% + 수행 " + (isFinite(pT) ? trimNum(pT) : "?") + "% = " + trimNum(tot) + "%" + (isEssaySubj ? " · 서·논술형 " + (isFinite(essay) ? trimNum(essay) + "%" : "?") : "");
         if (fails.length) return mkCheck("ratio", label, "fail", val1, fails.concat(warns).join(" · "),
-          { short: "지필 1회 학기는 지필 40% 이하 + 수행 60% 이상으로 편성해 주세요.", tag: fails[0], guide: "지필 1회 학기 기준에서 " + fails.join(", ") + "입니다. 지필평가를 1회만 실시하는 경우 지필 반영 비율은 40% 이하(수행 60% 이상)를 권장하며," + (isEssaySubj ? " 지필 만점의 40% 이상은 서·논술형으로 출제해야 합니다." : " 해당 교과의 기준을 적용합니다."), source: "시행지침 2.평가방법 다.7) · Q5(지필 1회 시 지필 40% 이하 권장)" });
+          { short: "지필 1회 학기는 지필 40% 이하 + 수행 60% 이상으로 편성해 주세요.", tag: fails[0], locations: [ratioBaseLoc, exName ? locFromIdx(plan._loc, "평가계획서", new RegExp(escRe(exName)), { tableName: "평가표" }) : null, essayLoc], guide: "지필 1회 학기 기준에서 " + fails.join(", ") + "입니다. 지필평가를 1회만 실시하는 경우 지필 반영 비율은 40% 이하(수행 60% 이상)를 권장하며," + (isEssaySubj ? " 지필 만점의 40% 이상은 서·논술형으로 출제해야 합니다." : " 해당 교과의 기준을 적용합니다."), source: "시행지침 2.평가방법 다.7) · Q5(지필 1회 시 지필 40% 이하 권장)" });
         if (warns.length) return mkCheck("ratio", label, "check", val1, warns.join(" · "),
-          { short: warns[0], tag: warns[0], guide: "지필 1회 학기의 비율은 기준에 맞지만 " + warns.join(", ") + ". 값 직접 확인·수정에서 영역명을 확인해 주세요.", source: "시행지침 Q5" });
+          { short: warns[0], tag: warns[0], locations: [ratioBaseLoc, exName ? locFromIdx(plan._loc, "평가계획서", new RegExp(escRe(exName)), { tableName: "평가표" }) : null], guide: "지필 1회 학기의 비율은 기준에 맞지만 " + warns.join(", ") + ". 값 직접 확인·수정에서 영역명을 확인해 주세요.", source: "시행지침 Q5" });
         return mkCheck("ratio", label, "pass", val1, "지필 1회 학기 기준(지필 40% 이하·수행 60% 이상" + (isEssaySubj ? "·서·논술형 40% 이상" : "") + ")을 충족합니다.",
           { source: "시행지침 2.평가방법 다.7) · Q5" });
       }
@@ -841,7 +904,7 @@
       var examNames = plan.examAreas.map(function (a) { return a.name; }).join("·");
       var val2 = "지필 " + examCount + "회(" + examNames + ") " + (isFinite(e2) ? trimNum(e2) : "?") + "% + 수행 " + (isFinite(p2) ? trimNum(p2) : "?") + "% = " + trimNum(tot2) + "%" + (isEssaySubj ? " · 서·논술형 " + (isFinite(es2) ? trimNum(es2) + "%" : "?") : (isFinite(es2) ? " · 서·논술형 " + trimNum(es2) + "%" : ""));
       if (f2.length) return mkCheck("ratio", label, "fail", val2, f2.join(" · "),
-        { short: "지필+수행 100%, 수행 40% 이상" + (isEssaySubj ? ", 서·논술형 40% 이상" : "") + "으로 맞춰 주세요.", tag: f2[0], guide: "일반 과목 기준에서 " + f2.join(", ") + "입니다. 지필+수행 합계 100%, 수행평가 한 학기 환산점 100점 중 40점 이상" + (isEssaySubj ? ", 지필 만점의 40% 이상 서·논술형 출제" : "") + " 기준을 맞춰 주세요.", source: "시행지침 2.평가방법 다.7) · 나.1)" });
+        { short: "지필+수행 100%, 수행 40% 이상" + (isEssaySubj ? ", 서·논술형 40% 이상" : "") + "으로 맞춰 주세요.", tag: f2[0], locations: [ratioBaseLoc, essayLoc], guide: "일반 과목 기준에서 " + f2.join(", ") + "입니다. 지필+수행 합계 100%, 수행평가 한 학기 환산점 100점 중 40점 이상" + (isEssaySubj ? ", 지필 만점의 40% 이상 서·논술형 출제" : "") + " 기준을 맞춰 주세요.", source: "시행지침 2.평가방법 다.7) · 나.1)" });
       return mkCheck("ratio", label, "pass", val2, "일반 기준(지필+수행 100%·수행 40% 이상" + (isEssaySubj ? "·서·논술형 40% 이상" : "") + ")을 충족합니다.",
         { source: "시행지침 2.평가방법 다.7) · 나.1)" });
     }
@@ -857,13 +920,15 @@
         { short: "평가계획서를 함께 올려 주세요.", tag: "평가계획서 없음", guide: "평가계획서가 없어 " + subj + "과 필수 기준(" + nm + ")을 확인할 수 없습니다. 평가계획서 .hwpx를 함께 올려 주세요.", source: "시행지침 2.평가방법 다.7)" });
       var perf = plan.perfAreas || [];
       var pT = plan.perfTotal;
+      function SL(re) { return locFromIdx(plan._loc, "평가계획서", re, { tableName: "평가표" }) || locFromIdx(plan._loc, "평가계획서", re, { order: "p" }); }
+      var perf0Re = new RegExp(escRe((perf[0] || {}).name || "수행"));
       if (!perf.length || !isFinite(pT) || pT <= 0) {
         if (subj === "과학" && !plan.hasWeights) {
           // 자유학기제 등 비율 없음 → 단계/이름으로 실험 여부만 안내
           var anyExp = perf.some(function (a) { return /실험|실습/.test(a.name); });
           return mkCheck("special", label, "check", nm + " 비중 계산 불가(자유학기제·반영비율 없음)",
             "반영비율이 없는 문서(자유학기제 등)라 " + nm + " 50% 기준을 계산할 수 없습니다. 평가 영역 이름에는 '실험'이 " + (anyExp ? "있습니다" : "없습니다") + ".",
-            { short: "자유학기제는 실험 관련 수행평가 비중 기준을 적용하지 않거나 직접 확인합니다 — 세부계획 단계별 평가과제에서 실험·탐구 활동 여부를 확인해 주세요.", tag: "실험 비중 확인 필요", guide: "자유학기제(반영비율 없음)라 " + nm + " 비중을 자동 계산하지 못했습니다. 세부계획의 단계별 평가과제에 실험·탐구 활동이 있는지 직접 확인해 주세요.", source: "시행지침 2.평가방법 다.7) 가)" });
+            { short: "자유학기제는 실험 관련 수행평가 비중 기준을 적용하지 않거나 직접 확인합니다 — 세부계획 단계별 평가과제에서 실험·탐구 활동 여부를 확인해 주세요.", tag: "실험 비중 확인 필요", locations: [SL(perf0Re)], guide: "자유학기제(반영비율 없음)라 " + nm + " 비중을 자동 계산하지 못했습니다. 세부계획의 단계별 평가과제에 실험·탐구 활동이 있는지 직접 확인해 주세요.", source: "시행지침 2.평가방법 다.7) 가)" });
         }
         return mkCheck("special", label, "check", nm + " 비중 계산 불가", "수행평가 영역의 반영비율을 찾지 못해 " + nm + " 비중을 계산할 수 없습니다.",
           { short: "수행 영역별 비율을 직접 확인해 주세요.", tag: nm + " 비중 확인 필요", guide: subj + "과는 " + nm + " 비중 기준이 있습니다. 값 직접 확인·수정에서 수행 영역(이름:비중)을 채워 주세요.", source: "시행지침 2.평가방법 다.7)" });
@@ -881,7 +946,7 @@
         if (ratio >= 50 - 0.01) return mkCheck("special", label, "pass", val, "과학과 실험 관련 수행평가 비중이 전체 수행평가의 50% 이상입니다.",
           { source: "시행지침 2.평가방법 다.7) 가)" });
         return mkCheck("special", label, "fail", val, "실험 관련 수행평가 비중이 " + trimNum(ratio) + "%로 기준(50% 이상)보다 " + trimNum(50 - ratio) + "%p 부족합니다.",
-          { short: "실험 관련 수행평가를 전체 수행평가의 50% 이상으로 편성해 주세요.", tag: "실험 수행 " + trimNum(ratio) + "%", guide: "과학과는 실험 관련 수행평가를 전체 수행평가의 50% 이상 반드시 포함해야 합니다. 현재 " + trimNum(ratio) + "%입니다. 실험을 주제로 한 영역(예: 실험 수행·탐구 보고서) 비중을 50% 이상으로 높이거나 영역 이름·평가 방법에 실험·실습을 명시해 주세요.", source: "시행지침 2.평가방법 다.7) 가)" });
+          { short: "실험 관련 수행평가를 전체 수행평가의 50% 이상으로 편성해 주세요.", tag: "실험 수행 " + trimNum(ratio) + "%", locations: [SL(perf0Re)], guide: "과학과는 실험 관련 수행평가를 전체 수행평가의 50% 이상 반드시 포함해야 합니다. 현재 " + trimNum(ratio) + "%입니다. 실험을 주제로 한 영역(예: 실험 수행·탐구 보고서) 비중을 50% 이상으로 높이거나 영역 이름·평가 방법에 실험·실습을 명시해 주세요.", source: "시행지침 2.평가방법 다.7) 가)" });
       }
       if (subj === "국어") {
         var kw = perf.filter(function (a) { return /한\s*권\s*읽기|독서|책\s*읽기/.test(a.name); });
@@ -893,7 +958,7 @@
         if (kr >= 25 - 0.01) return mkCheck("special", label, "pass", kval, "국어과 한 학기 한 권 읽기 독서활동 비중이 전체 수행평가의 25% 이상입니다.",
           { source: "시행지침 2.평가방법 다.7) 다)" });
         return mkCheck("special", label, "fail", kval, "한 학기 한 권 읽기 독서활동 비중이 " + trimNum(kr) + "%로 기준(25% 이상)보다 " + trimNum(25 - kr) + "%p 부족합니다.",
-          { short: "한 학기 한 권 읽기 독서활동을 전체 수행평가의 25% 이상 포함해 주세요.", tag: "한 권 읽기 " + trimNum(kr) + "%", guide: "국어과는 한 학기 한 권 읽기 독서활동을 전체 수행평가의 25% 이상 반드시 포함해야 합니다. 현재 " + trimNum(kr) + "%입니다. 한 학기 한 권 읽기 영역 비중을 25% 이상으로 편성해 주세요(동일 시간 학년 전체 일제식 서답형 평가는 수행평가에서 제외).", source: "시행지침 2.평가방법 다.7) 다)" });
+          { short: "한 학기 한 권 읽기 독서활동을 전체 수행평가의 25% 이상 포함해 주세요.", tag: "한 권 읽기 " + trimNum(kr) + "%", locations: [SL(/한\s*권\s*읽기|독서|책\s*읽기/) || SL(perf0Re)], guide: "국어과는 한 학기 한 권 읽기 독서활동을 전체 수행평가의 25% 이상 반드시 포함해야 합니다. 현재 " + trimNum(kr) + "%입니다. 한 학기 한 권 읽기 영역 비중을 25% 이상으로 편성해 주세요(동일 시간 학년 전체 일제식 서답형 평가는 수행평가에서 제외).", source: "시행지침 2.평가방법 다.7) 다)" });
       }
       if (subj === "영어") {
         var dl = perf.filter(function (a) { return /듣기/.test(a.name); });
@@ -903,7 +968,7 @@
         if (dr <= 25 + 0.01) return mkCheck("special", label, "pass", dval, dr === 0 ? "수행평가에 영어듣기능력평가가 포함되어 있지 않습니다(0% — 포함하지 않아도 됩니다)." : "영어듣기능력평가 비중이 전체 수행평가의 25% 이내입니다.",
           { source: "시행지침 2.평가방법 다.7) 나)" });
         return mkCheck("special", label, "fail", dval, "영어듣기능력평가 비중이 " + trimNum(dr) + "%로 기준(25% 이내)을 " + trimNum(dr - 25) + "%p 초과했습니다.",
-          { short: "영어듣기능력평가 비중을 전체 수행평가의 25% 이내로 낮춰 주세요.", tag: "듣기 " + trimNum(dr) + "%", guide: "영어과는 영어듣기능력평가를 전체 수행평가의 25% 이내로 포함할 수 있습니다(미포함 0% 가능). 현재 " + trimNum(dr) + "%로 기준을 초과했습니다. 비중을 25% 이내로 조정해 주세요.", source: "시행지침 2.평가방법 다.7) 나)" });
+          { short: "영어듣기능력평가 비중을 전체 수행평가의 25% 이내로 낮춰 주세요.", tag: "듣기 " + trimNum(dr) + "%", locations: [SL(/듣기/) || SL(perf0Re)], guide: "영어과는 영어듣기능력평가를 전체 수행평가의 25% 이내로 포함할 수 있습니다(미포함 0% 가능). 현재 " + trimNum(dr) + "%로 기준을 초과했습니다. 비중을 25% 이내로 조정해 주세요.", source: "시행지침 2.평가방법 다.7) 나)" });
       }
     }
 
@@ -926,10 +991,22 @@
       pCodes.forEach(function (c) { if (dCodes.indexOf(c) < 0) missing.push("세부계획 누락 " + c); });
       dCodes.forEach(function (c) { if (pCodes.indexOf(c) < 0) extra.push("평가계획에 없는 " + c); });
       var val = "평가계획 수행 " + pCodes.length + "개 ↔ 세부계획 " + dCodes.length + "개" + (missing.length || extra.length ? " · 불일치 " + (missing.length + extra.length) + "건" : " 일치");
+      var cLocs = [];
+      if (bad.length) {
+        pCodes.concat(dCodes).forEach(function (c) {
+          if (validCodeFormat(c, subj).ok) return;
+          var l = locFromIdx(plan._loc, "평가계획서", new RegExp(escRe(c)), { order: "p" }) || locFromIdx(detail && detail._loc, "세부계획", new RegExp(escRe(c)), { order: "p" });
+          if (l) cLocs.push(l);
+        });
+      }
+      if (missing.length || extra.length) {
+        missing.forEach(function (m) { var c = (m.match(/9[가-힣]{1,2}\d{1,2}-\d{1,2}/) || [])[0]; if (c) { var l = locFromIdx(plan._loc, "평가계획서", new RegExp(escRe(c)), { order: "p" }) || locFromIdx(detail && detail._loc, "세부계획", new RegExp(escRe(c)), { order: "p" }); if (l) cLocs.push(l); } });
+        extra.forEach(function (m) { var c = (m.match(/9[가-힣]{1,2}\d{1,2}-\d{1,2}/) || [])[0]; if (c) { var l = locFromIdx(detail._loc, "세부계획", new RegExp(escRe(c)), { order: "p" }); if (l) cLocs.push(l); } });
+      }
       if (bad.length) return mkCheck("codes", label, "fail", val, "형식·과목 접두 오류: " + uniq(bad).join(", "),
-        { short: "2022 개정 성취기준 코드 형식([" + (CODE_PREFIX[subj] || "9과") + "01-01])으로 적어 주세요.", tag: "성취기준 형식 오류", guide: "성취기준 코드 " + uniq(bad).join(", ") + "의 형식이 2022 개정 코드([" + (CODE_PREFIX[subj] || "9과") + "01-01] 형식, " + subj + " 접두)와 맞지 않습니다.", source: "2022 개정 성취기준" });
+        { short: "2022 개정 성취기준 코드 형식([" + (CODE_PREFIX[subj] || "9과") + "01-01])으로 적어 주세요.", tag: "성취기준 형식 오류", locations: cLocs, guide: "성취기준 코드 " + uniq(bad).join(", ") + "의 형식이 2022 개정 코드([" + (CODE_PREFIX[subj] || "9과") + "01-01] 형식, " + subj + " 접두)와 맞지 않습니다.", source: "2022 개정 성취기준" });
       if (missing.length || extra.length) return mkCheck("codes", label, "fail", val, missing.concat(extra).join(" · "),
-        { short: "평가계획서와 수행평가 세부계획의 성취기준을 같게 맞춰 주세요.", tag: "성취기준 불일치 " + (missing.length + extra.length) + "건", guide: "평가계획서 수행평가 성취기준과 세부계획 성취기준이 다릅니다 — " + missing.concat(extra).join(", ") + ". 두 문서의 성취기준을 같게 맞춰 주세요.", source: "평가계획↔세부계획 성취기준 대조" });
+        { short: "평가계획서와 수행평가 세부계획의 성취기준을 같게 맞춰 주세요.", tag: "성취기준 불일치 " + (missing.length + extra.length) + "건", locations: cLocs, guide: "평가계획서 수행평가 성취기준과 세부계획 성취기준이 다릅니다 — " + missing.concat(extra).join(", ") + ". 두 문서의 성취기준을 같게 맞춰 주세요.", source: "평가계획↔세부계획 성취기준 대조" });
       return mkCheck("codes", label, "pass", val, "평가계획서 수행평가 성취기준과 세부계획 성취기준이 모두 일치하며 2022 개정 코드 형식입니다.",
         { source: "2022 개정 성취기준 · 평가계획↔세부계획" });
     }
@@ -953,10 +1030,17 @@
       });
       if (plan && plan.perfAreas.length && plan.perfAreas.length !== detail.projects.length) bad.push("평가계획 수행 영역 " + plan.perfAreas.length + "개 ↔ 세부계획 프로젝트 " + detail.projects.length + "개");
       var val = parts.join(" · ") || "단계 수 확인 불가";
+      var stLocs = [];
+      bad.forEach(function (msg) {
+        var pn = msg.split(":")[0];
+        var l = locFromIdx(detail._loc, "세부계획", new RegExp(escRe(pn)), { order: "p" }) || locFromIdx(detail._loc, "세부계획", /단계|채점\s*기준/, { tableName: "채점표" });
+        if (l) stLocs.push(l);
+      });
+      if (bad.some(function (x) { return /평가계획 수행 영역/.test(x); }) && plan) { var pl = locFromIdx(plan._loc, "평가계획서", /수행\s*평가|평가\s*영역/, { tableName: "평가표" }); if (pl) stLocs.push(pl); }
       if (bad.length) return mkCheck("steps", label, "fail", val, bad.join(" · "),
-        { short: "횟수(단계)·단계별 평가과제 수와 채점기준표 단계 행 수를 맞춰 주세요.", tag: "단계 수 불일치", guide: "단계 수가 서로 맞지 않습니다 — " + bad.join(", ") + ". 횟수(단계), 단계별 평가과제, 채점기준표의 단계 행 수를 같게 맞춰 주세요.", source: "수행평가 세부계획(횟수(단계)·채점기준표)" });
+        { short: "횟수(단계)·단계별 평가과제 수와 채점기준표 단계 행 수를 맞춰 주세요.", tag: "단계 수 불일치", locations: stLocs, guide: "단계 수가 서로 맞지 않습니다 — " + bad.join(", ") + ". 횟수(단계), 단계별 평가과제, 채점기준표의 단계 행 수를 같게 맞춰 주세요.", source: "수행평가 세부계획(횟수(단계)·채점기준표)" });
       if (unknown.length) return mkCheck("steps", label, "check", val, unknown.join(" · "),
-        { short: "채점기준표 단계 행을 직접 확인해 주세요.", tag: "채점기준표 확인 필요", guide: "다음 프로젝트에서 채점기준표를 찾지 못했습니다 — " + unknown.join(", "), source: "수행평가 세부계획" });
+        { short: "채점기준표 단계 행을 직접 확인해 주세요.", tag: "채점기준표 확인 필요", locations: [locFromIdx(detail._loc, "세부계획", /채점\s*기준|단계|평가\s*과제/, { tableName: "채점표" })], guide: "다음 프로젝트에서 채점기준표를 찾지 못했습니다 — " + unknown.join(", "), source: "수행평가 세부계획" });
       return mkCheck("steps", label, "pass", val, "모든 프로젝트의 단계 수와 채점기준표 행 수가 일치합니다.",
         { source: "수행평가 세부계획(횟수(단계)·채점기준표)" });
     }
@@ -993,10 +1077,16 @@
         if (isFinite(rubMin) && Math.abs(plan.defaultScore - rubMin) >= 0.01) bad.push("평가계획서 기본점수 " + trimNum(plan.defaultScore) + "점 ≠ 채점기준표 최하점 합 " + trimNum(rubMin) + "점");
       }
       var val = parts.join(" · ") + (isFinite(stated) ? " = 본문 " + trimNum(stated) + "점" : "");
+      var ptLocs = [];
+      if (bad.length) {
+        ptLocs.push(locFromIdx(detail._loc, "세부계획", /미제출|미\s*참여/, { tableName: "채점표" }));
+        ptLocs.push(locFromIdx(detail._loc, "세부계획", /미제출|미\s*참여|기본\s*점수/, { order: "p" }));
+        if (plan) ptLocs.push(locFromIdx(plan._loc, "평가계획서", /기본\s*점수|미제출|미\s*참여/, { order: "p" }));
+      }
       if (bad.length) return mkCheck("points", label, "fail", val, bad.join(" · "),
-        { short: "영역별 배점 합 100점·미제출 최하점 합 = 본문 기본점수로 맞춰 주세요.", tag: bad[0].length > 26 ? bad[0].slice(0, 26) + "…" : bad[0], guide: "배점·기본점수 대조에서 " + bad.join(", ") + "입니다. 영역별 단계 배점 합계는 100점, 채점기준표 맨 오른쪽 미제출/미참여 최하점 합계는 본문에 적은 기본점수와 같아야 합니다.", source: "수행평가 세부계획(배점·채점기준표·미제출 기본점수)" });
+        { short: "영역별 배점 합 100점·미제출 최하점 합 = 본문 기본점수로 맞춰 주세요.", tag: bad[0].length > 26 ? bad[0].slice(0, 26) + "…" : bad[0], locations: ptLocs, guide: "배점·기본점수 대조에서 " + bad.join(", ") + "입니다. 영역별 단계 배점 합계는 100점, 채점기준표 맨 오른쪽 미제출/미참여 최하점 합계는 본문에 적은 기본점수와 같아야 합니다.", source: "수행평가 세부계획(배점·채점기준표·미제출 기본점수)" });
       if (unknown.length) return mkCheck("points", label, "check", val, unknown.join(" · "),
-        { short: "미제출 기본점수를 직접 확인해 주세요.", tag: "기본점수 확인 필요", guide: "배점 합계는 100점이지만 " + unknown.join(", ") + ". 값 직접 확인·수정에서 기본점수를 채워 주세요.", source: "수행평가 세부계획(미제출 기본점수)" });
+        { short: "미제출 기본점수를 직접 확인해 주세요.", tag: "기본점수 확인 필요", locations: [locFromIdx(detail._loc, "세부계획", /미제출|미\s*참여|기본\s*점수/, { order: "p" }), plan ? locFromIdx(plan._loc, "평가계획서", /기본\s*점수|미제출|미\s*참여/, { order: "p" }) : null], guide: "배점 합계는 100점이지만 " + unknown.join(", ") + ". 값 직접 확인·수정에서 기본점수를 채워 주세요.", source: "수행평가 세부계획(미제출 기본점수)" });
       return mkCheck("points", label, "pass", val, "영역별 배점 합계가 100점이고, 채점기준표 최하점 합계가 본문 미제출자 기본점수와 같습니다.",
         { source: "수행평가 세부계획(배점·채점기준표·미제출 기본점수)" });
     }
@@ -1126,12 +1216,13 @@
       res.failed.forEach(function (c, i) {
         lines.push((i + 1) + ") " + c.label + " — " + c.value);
         lines.push("   → " + c.guide);
+        locCopyLines(c.locations).forEach(function (l) { lines.push(l); });
       });
     }
     if (res.unknown.length) {
       if (res.failed.length) lines.push("");
       lines.push("확인 필요(직접 확인) " + res.unknown.length + "건: " + res.unknown.map(function (c) { return c.label; }).join(", "));
-      res.unknown.forEach(function (c) { lines.push("   - " + c.label + ": " + c.detail); if (c.guide) lines.push("     → " + c.guide); });
+      res.unknown.forEach(function (c) { lines.push("   - " + c.label + ": " + c.detail); if (c.guide) lines.push("     → " + c.guide); locCopyLines(c.locations).forEach(function (l) { lines.push("  " + l); }); });
     }
     lines.push("");
     lines.push("확인 완료: " + res.checks.filter(function (c) { return c.ok; }).map(function (c) { return c.label; }).join(", "));
@@ -1278,10 +1369,13 @@
     // 과목코드: 헤더 표의 "과목코드" 칸 아래/오른쪽
     doc.tables.forEach(function (tbl) {
       tbl.cells.forEach(function (c) {
-        if (normLabel(c.text) === "과목코드") {
-          var b = tbl.cellAt(c.r + c.rs, c.c) || tbl.cellAt(c.r, c.c + c.cs);
-          if (b) { var mm = clean(b.text).match(/\d{2}/); if (mm) out.subjectCode = mm[0]; }
-        }
+        if (normLabel(c.text) !== "과목코드") return;
+        /* 아래 칸이 우선이지만, 정확히 두 자리 숫자인 칸(아래 또는 오른쪽)을 먼저 고른다 */
+        var cands = [tbl.cellAt(c.r + c.rs, c.c), tbl.cellAt(c.r, c.c + c.cs)];
+        var picked = "";
+        for (var ci = 0; ci < cands.length; ci++) { if (cands[ci] && /^\d{2}$/.test(clean(cands[ci].text))) { picked = clean(cands[ci].text); break; } }
+        if (!picked) for (ci = 0; ci < cands.length; ci++) { if (cands[ci]) { var mm = clean(cands[ci].text).match(/\d{2}/); if (mm) { picked = mm[0]; break; } } }
+        if (picked) out.subjectCode = picked;
       });
     });
     if (!out.subjectCode) {
@@ -1391,7 +1485,7 @@
         var elem = hd.elem >= 0 ? clean((tbl.cellAt(r, hd.elem) || {}).text || "") : "";
         var unit = hd.unit >= 0 ? clean((tbl.cellAt(r, hd.unit) || {}).text || "") : "";
         if (hd.ratio >= 0) { var rv = numOf((tbl.cellAt(r, hd.ratio) || {}).text); if (isFinite(rv)) { ratioSum += rv; ratioCnt++; } }
-        items.push({ no: no, p: pts, lvl: lvl, type: type, code: code, answer: answer, elem: elem, unit: unit });
+        items.push({ no: no, p: pts, lvl: lvl, type: type, code: code, answer: answer, elem: elem, unit: unit, pageText: tbl.pageText || "", row: r, rawRow: tbl.rowTexts[r] || "" });
       }
     });
     items.sort(function (a, b) { return a.no - b.no; });
@@ -1430,29 +1524,33 @@
       .replace(/\s+/g, " "));
   }
   function parsePaper(doc) {
+    /* 문단 블록을 줄 단위로 — 쪽 표기(pageText)와 블록 번호를 함께 남겨 오류 위치에 씁니다.
+       PDF·OCR 문서에서 표로 재구성된 행(inTable)은 본문 문항 줄에서 뺍니다. */
     var lines = [];
-    (doc.blocks || []).forEach(function (b) { if (b.type === "p") b.text.split("\n").forEach(function (l) { if (clean(l)) lines.push(l); }); });
-    var paras = (doc.blocks || []).filter(function (b) { return b.type === "p"; });
+    (doc.blocks || []).forEach(function (b, bi) {
+      if (b.type === "p" && !b.inTable) b.text.split("\n").forEach(function (l) { if (clean(l)) lines.push({ raw: l, pageText: b.pageText || "", block: bi }); });
+    });
+    var paras = (doc.blocks || []).filter(function (b) { return b.type === "p" && !b.inTable; });
     var qs = [], cur = null, pendingMat = [], matBuf = [];
     var paraByText = {};
     paras.forEach(function (p) { paraByText[clean(p.text).replace(/\n/g, " ")] = p; });
     var total = 0, stopped = false;
-    lines.forEach(function (raw) {
-      var ln = clean(raw);
+    lines.forEach(function (L) {
+      var raw = L.raw, ln = clean(raw), pgText = L.pageText, blk = L.block;
       if (!ln || stopped) return;
       // [서답형 N] ... (N점) — "[총11점]", "[4점, 각2점]" 모두
       var m = ln.match(/^\[\s*서답형\s*(\d+)\s*\]\s*(.*)$/);
       if (m) {
         var pts = pointFromText(m[2]);
         if (!isFinite(pts)) { var pr = m[2].match(/\/\s*총?\s*(\d{1,3})\s*점/); if (pr) pts = parseFloat(pr[1]); }
-        cur = { no: parseInt(m[1], 10), kind: "essay", stem: stripPointNotation(m[2]), points: pts, subs: [], choices: [], hasMaterial: matBuf.length > 0 || /그림|표|대화|다음|다음은|제시|아래/.test(m[2]), material: matBuf.join(" ") };
+        cur = { no: parseInt(m[1], 10), kind: "essay", stem: stripPointNotation(m[2]), points: pts, subs: [], choices: [], hasMaterial: matBuf.length > 0 || /그림|표|대화|다음|다음은|제시|아래/.test(m[2]), material: matBuf.join(" "), pageText: pgText, block: blk, rawLine: ln };
         qs.push(cur); matBuf = []; return;
       }
       // 소문항 1-1. ... [4점] · [4점, 각2점]
       var ms = ln.match(/^(\d{1,2})\s*-\s*(\d{1,2})\s*[.)]\s*(.*)$/);
       if (ms && cur && cur.kind === "essay") {
         var sp = pointFromText(ms[3]);
-        cur.subs.push({ label: ms[1] + "-" + ms[2], no: parseInt(ms[1], 10) * 100 + parseInt(ms[2], 10), stem: stripPointNotation(ms[3]), points: sp });
+        cur.subs.push({ label: ms[1] + "-" + ms[2], no: parseInt(ms[1], 10) * 100 + parseInt(ms[2], 10), stem: stripPointNotation(ms[3]), points: sp, pageText: pgText, block: blk, rawLine: ln });
         return;
       }
       // 배점만 따로 적힌 줄(예: "11-1. …서술하시오." 다음 줄 "[4점]") — 바로 앞 소문항(또는 문항) 배점으로 붙인다
@@ -1473,7 +1571,7 @@
         var pts2 = pointFromText(sc.rest);
         var stemTxt = stripPointNotation(sc.rest);
         var kind = sc.choices.length >= 2 ? "choice" : (/(하시오|쓰시오|구하시오|서술하시오|고르시오|적으시오|나타내시오|설명하시오)\s*\.?\s*$/.test(stemTxt) ? "essay" : "choice");
-        cur = { no: parseInt(mq[1], 10), kind: kind, stem: stemTxt, points: pts2, subs: [], choices: sc.choices, choiceOrder: sc.order, choiceDup: sc.dup, hasMaterial: matBuf.length > 0, material: matBuf.join(" ") };
+        cur = { no: parseInt(mq[1], 10), kind: kind, stem: stemTxt, points: pts2, subs: [], choices: sc.choices, choiceOrder: sc.order, choiceDup: sc.dup, hasMaterial: matBuf.length > 0, material: matBuf.join(" "), pageText: pgText, block: blk, rawLine: ln };
         if (isNaN(pts2)) { var pn = body.match(/(\d{1,3})\s*점/); if (pn) cur.points = parseFloat(pn[1]); }
         qs.push(cur); matBuf = []; return;
       }
@@ -1498,7 +1596,7 @@
     });
     // 소문항 배점 합과 문항 머리 표기를 맞춰 본다 — 소문항 전부에 배점이 있으면 그 합을 문항 배점으로 삼고,
     // 머리 표기와 다르면 pointIssues에 남긴다(예: 서답형8 총14점 ↔ 소문항 4+6=10점).
-    var pointIssues = [];
+    var pointIssues = [], pointIssueLocs = [];
     qs.forEach(function (q) {
       if (q.kind === "essay") {
         var s = 0, n = 0;
@@ -1512,6 +1610,7 @@
               q.subSum = s;
               q.points = s;
               pointIssues.push("서답형" + q.no + " 문항 배점 표기 " + trimNum(q.pointsDeclared) + "점 ≠ 소문항 배점 합 " + trimNum(s) + "점(" + q.subs.map(function (x) { return trimNum(x.points); }).join("+") + ")");
+              pointIssueLocs.push(mkLoc("시험지", q.pageText, "[서답형" + q.no + "] 머리말", q.rawLine || ("서답형" + q.no)));
             }
           } else if (isFinite(q.points) && Math.abs(q.points - s) > 0.01) {
             q.subSum = s; q.subPartial = true;
@@ -1524,12 +1623,12 @@
     // 굵게 표시 문장 수집
     var boldTotals = [];
     paras.forEach(function (p) { if (p.boldText && clean(p.boldText)) boldTotals.push(clean(p.boldText)); });
-    return { questions: qs, totalPoints: total, boldTexts: boldTotals, pointIssues: pointIssues };
+    return { questions: qs, totalPoints: total, boldTexts: boldTotals, pointIssues: pointIssues, pointIssueLocs: pointIssueLocs };
   }
 
   /* 채점기준표 읽기 — 세로 병합(문항번호·총점 칸) + [대문항 총점 | 소문항 배점] 2단 배점 열 지원 */
   function parseRubricDoc(doc) {
-    var essayItems = [], choiceItems = [], partMissing = [], tables = 0;
+    var essayItems = [], choiceItems = [], partMissing = [], partMissingLocs = [], tables = 0;
     doc.tables.forEach(function (tbl) {
       for (var r = 0; r < Math.min(tbl.rows, 6); r++) {
         var rowCells = tbl.rowCells[r] || [];
@@ -1584,8 +1683,11 @@
             else { subSeq++; label = (lastQ || "?") + "-" + subSeq; }
             var criteriaAll = [crit, pen, partTxt].filter(Boolean).join(" ");
             var hasPartial = /상\s*[:：]|중\s*[:：]|하\s*[:：]|부분\s*점수|부분점수|감점|\d+\s*점|정답만\s*인정|정답\s*인정|정답으로\s*인정|모두\s*정답|각\s*\d+\s*점/.test(criteriaAll);
-            essayItems.push({ q: lastQ, sub: label, subRaw: subTxt, pts: pts, points: pts, answer: ans, criteria: crit, penalty: pen, partial: partTxt, hasPartial: hasPartial });
-            if (!hasPartial) partMissing.push(label || ("문항 " + lastQ));
+            essayItems.push({ q: lastQ, sub: label, subRaw: subTxt, pts: pts, points: pts, answer: ans, criteria: crit, penalty: pen, partial: partTxt, hasPartial: hasPartial, pageText: tbl.pageText || "", row: r2, rawRow: (tbl.rowTexts && tbl.rowTexts[r2]) || [lastQ, label, ans, pts, crit].filter(Boolean).join(" · ") });
+            if (!hasPartial) {
+              partMissing.push(label || ("문항 " + lastQ));
+              partMissingLocs.push(mkLoc("채점기준표", tbl.pageText || "", "채점표 " + (r2 + 1) + "행" + (label ? " (" + label + ")" : ""), (tbl.rowTexts && tbl.rowTexts[r2]) || criteriaAll));
+            }
           }
           break;
         } else if (cols.q >= 0 && cols.pts >= 0 && cols.ans >= 0 && /해설|오답|채점/.test(tbl.rowTexts[r] || "")) {
@@ -1601,12 +1703,12 @@
         }
       }
     });
-    return { essayItems: essayItems, choiceItems: choiceItems, partMissing: partMissing, tables: tables };
+    return { essayItems: essayItems, choiceItems: choiceItems, partMissing: partMissing, partMissingLocs: partMissingLocs, tables: tables };
   }
   /* 답안지 읽기 — 표 형식(문항번호|정답|배점|점수) 과 문단 형식([서답형1] (20점)·1-1 … [7점]) 모두 */
   function parseAnswerSheet(doc) {
     var text = doc.text || "";
-    var majors = [], subs = [], blanks = [], tables = 0;
+    var majors = [], subs = [], blanks = [], blankRows = [], tables = 0;
     var hasIdTable = /학번|성명|이름|감독교사/.test(flat(text));
     doc.tables.forEach(function (tbl) {
       if (tables) return;
@@ -1631,7 +1733,7 @@
             if (isNowQ) ansTxt = line(ansTxt);
             var pts = cols.pts >= 0 ? numOf((tbl.cellAt(r2, cols.pts) || {}).text) : NaN;
             if (!isFinite(pts) || pts <= 0) {
-              if (isNowQ && !ansTxt) blanks.push(qnum);
+              if (isNowQ && !ansTxt) { blanks.push(qnum); blankRows.push({ no: qnum, pageText: tbl.pageText || "", row: r2, rawRow: (tbl.rowTexts && tbl.rowTexts[r2]) || qTxt }); }
               continue;
             }
             if (!curQ) continue;
@@ -1639,7 +1741,7 @@
             var label;
             if (mSub) { seq = parseInt(mSub[2], 10); label = mSub[1] + "-" + mSub[2]; }
             else { seq++; label = curQ + "-" + seq; }
-            subs.push({ label: label, no: curQ * 100 + seq, q: curQ, points: pts, text: ansTxt.slice(0, 100) });
+            subs.push({ label: label, no: curQ * 100 + seq, q: curQ, points: pts, text: ansTxt.slice(0, 100), pageText: tbl.pageText || "", row: r2, rawRow: (tbl.rowTexts && tbl.rowTexts[r2]) || "" });
             if (!qMap[curQ]) { qMap[curQ] = { no: curQ, pts: 0, subCount: 0 }; qOrder.push(curQ); }
             qMap[curQ].pts += pts; qMap[curQ].subCount++;
           }
@@ -1655,7 +1757,7 @@
       while ((m = re.exec(flatTxt))) majors.push({ no: parseInt(m[1], 10), pts: parseFloat(m[2]), subCount: 0 });
       var re2 = /(\d{1,2})\s*-\s*(\d{1,2})\s*\.\s*[^\n\[]*?\[\s*(\d{1,3})\s*점\s*\]/g, m2;
       var tt = text.replace(/[ \t]+/g, " ");
-      while ((m2 = re2.exec(tt))) subs.push({ label: m2[1] + "-" + m2[2], no: parseInt(m2[1], 10) * 100 + parseInt(m2[2], 10), q: parseInt(m2[1], 10), points: parseFloat(m2[3]), text: "" });
+      while ((m2 = re2.exec(tt))) subs.push({ label: m2[1] + "-" + m2[2], no: parseInt(m2[1], 10) * 100 + parseInt(m2[2], 10), q: parseInt(m2[1], 10), points: parseFloat(m2[3]), text: "", pageText: "", row: -1, rawRow: m2[0] });
       majors.forEach(function (mj) {
         var ss = subs.filter(function (x) { return x.q === mj.no; });
         mj.subCount = ss.length;
@@ -1664,7 +1766,7 @@
     }
     var subTotal = subs.reduce(function (a, x) { return a + x.points; }, 0);
     var majorTotal = majors.reduce(function (a, x) { return a + x.pts; }, 0);
-    return { majors: majors, subs: subs, blanks: blanks, tables: tables, totalPoints: majorTotal || subTotal, totalSubPoints: subTotal, hasIdTable: hasIdTable };
+    return { majors: majors, subs: subs, blanks: blanks, blankRows: blankRows, tables: tables, totalPoints: majorTotal || subTotal, totalSubPoints: subTotal, hasIdTable: hasIdTable };
   }
 
   function parseExamDoc(doc, fileName) {
@@ -1677,14 +1779,14 @@
       parsed.specItems = sp.items; parsed.specTables = sp.tables; parsed.specTotalRow = sp.totalRowPts; parsed.ratioSum = sp.ratioSum; parsed.ratioCnt = sp.ratioCnt;
     } else if (kind === "paper") {
       var pp = parsePaper(doc);
-      parsed.questions = pp.questions; parsed.paperTotal = pp.totalPoints; parsed.boldTexts = pp.boldTexts; parsed.pointIssues = pp.pointIssues || [];
+      parsed.questions = pp.questions; parsed.paperTotal = pp.totalPoints; parsed.boldTexts = pp.boldTexts; parsed.pointIssues = pp.pointIssues || []; parsed.pointIssueLocs = pp.pointIssueLocs || [];
     } else if (kind === "rubric") {
       var rb = parseRubricDoc(doc);
-      parsed.essayItems = rb.essayItems; parsed.choiceItems = rb.choiceItems; parsed.partMissing = rb.partMissing;
+      parsed.essayItems = rb.essayItems; parsed.choiceItems = rb.choiceItems; parsed.partMissing = rb.partMissing; parsed.partMissingLocs = rb.partMissingLocs || [];
     } else if (kind === "answer") {
       var an = parseAnswerSheet(doc);
       parsed.majors = an.majors; parsed.subs = an.subs; parsed.answerTotal = an.totalPoints; parsed.answerSubTotal = an.totalSubPoints;
-      parsed.answerBlanks = an.blanks; parsed.answerHasId = an.hasIdTable;
+      parsed.answerBlanks = an.blanks; parsed.answerBlankRows = an.blankRows || []; parsed.answerHasId = an.hasIdTable;
     }
     return parsed;
   }
@@ -1767,7 +1869,14 @@
     return (h.year || "?") + "학년도 " + (h.grade || "?") + " " + (h.semester || "?") + " " + (h.exam || "?") + " " + (h.subject || "?");
   }
 
-  function examSetResult(set) {
+  function examNameEq(a, b) {
+    function n(x) { x = flat(x); if (/^1차/.test(x)) return "중간고사"; if (/^2차/.test(x)) return "기말고사"; return x; }
+    return n(a) === n(b);
+  }
+  function examSetResult(set, opts) {
+    opts = opts || {};
+    var target = opts.target || null;       /* { year, semester, exam } — 검토 기준 */
+    var schedule = opts.schedule || null;   /* { rows:[{grade,subject,date,period}], fileName } — 학교 시험일정표 */
     var h = mergeSetHeader(set);
     var spec = set.spec, paper = set.paper, rubric = set.rubric, answer = set.answer;
 
@@ -1798,6 +1907,21 @@
     set.diff = diff; set.byPoint = byPoint; set.items = items; set.sum = sum;
     set.title = examSetTitle(set);
 
+    /* ── 위치 표시 도우미 (셋트 안 문서별) ── */
+    function qLoc(role, q, sub) {
+      var where = sub ? ("소문항 " + sub.label) : (q.kind === "essay" ? ("[서답형" + q.no + "]") : (q.no + "번"));
+      return mkLoc(role, (sub && sub.pageText) || q.pageText || "", where, (sub && sub.rawLine) || q.rawLine || q.stem || "");
+    }
+    function specRowLoc(it) {
+      return mkLoc("문항정보표", it.pageText || "", "문항정보표 " + ((it.row || 0) + 1) + "행 (" + it.no + "번)", it.rawRow || (it.no + "번 " + it.p + "점 " + (it.lvl || "")));
+    }
+    function rubricRowLoc(x) {
+      return mkLoc("채점기준표", x.pageText || "", "채점표 " + ((x.row || 0) + 1) + "행" + (x.sub ? " (" + x.sub + ")" : ""), x.rawRow || "");
+    }
+    function answerSubLoc(s) {
+      return mkLoc("답안지", s.pageText || "", "답안지 " + ((s.row || 0) + 1) + "행 (" + s.label + ")", s.rawRow || s.label || "");
+    }
+
     /* ① 헤더·코드 일치 */
     function cHeader() {
       var label = "① 4종 세트 헤더·코드 일치";
@@ -1809,19 +1933,97 @@
       var docs = [["시험지", paper], ["문항정보표", spec], ["채점기준표", rubric], ["답안지", answer]].filter(function (x) { return x[1]; });
       var fields = ["year", "grade", "semester", "exam", "subject", "subjectCode", "date", "period", "school"];
       var fname = { year: "학년도", grade: "학년", semester: "학기", exam: "고사명", subject: "과목", subjectCode: "과목코드", date: "시행일", period: "교시", school: "학교" };
-      var conflicts = [];
+      var conflicts = [], locs = [];
+      function addConflict(msg, loc) { conflicts.push(msg); if (loc) locs.push(loc); }
+      function headLoc(role, d, re, where) {
+        if (!d || !d.doc) return null;
+        return locFromDoc(d.doc, role, re, { order: "p", where: where || "머리말" }) || locFromDoc(d.doc, role, re, { where: where || "머리말" });
+      }
+      function headerLocOf(role, d, field) {
+        if (!d || !d.doc) return null;
+        var hh = d.header || {};
+        if (field === "year") return headLoc(role, d, hh.year ? new RegExp(escRe(hh.year) + "\\s*학년도") : /20\d{2}\s*학년도/, "머리말");
+        if (field === "grade") return headLoc(role, d, hh.grade ? new RegExp(escRe(hh.grade)) : /[1-3]\s*학년/, "머리말");
+        if (field === "semester") {
+          var sn = String(hh.semester || "").replace("학기", "");
+          return (sn ? headLoc(role, d, new RegExp("\\(\\s*" + escRe(sn) + "\\s*\\)\\s*학기"), "머리말") : null) || headLoc(role, d, /학기/, "머리말");
+        }
+        if (field === "exam") return headLoc(role, d, /고사/, "머리말");
+        if (field === "subject") return headLoc(role, d, hh.subject ? new RegExp(escRe(hh.subject)) : /과목/, "머리말");
+        if (field === "subjectCode") return headLoc(role, d, /과목\s*코드/, "머리말") || headLoc(role, d, hh.subjectCode ? new RegExp(escRe(hh.subjectCode)) : /(^|\s)0\d(\s|$)/, "머리말");
+        if (field === "date") return headLoc(role, d, /시행\s*일시|20\d{2}\s*년/, "머리말");
+        if (field === "period") return headLoc(role, d, /교시/, "머리말");
+        if (field === "school") return headLoc(role, d, /중학교/, "머리말");
+        return null;
+      }
       fields.forEach(function (f) {
         var vals = {};
         docs.forEach(function (d) { var v = (d[1].header || {})[f]; if (v) vals[v] = (vals[v] || []).concat(d[0]); });
         var keys = Object.keys(vals);
-        if (keys.length > 1) conflicts.push(fname[f] + " 불일치: " + keys.map(function (k) { return k + "(" + vals[k].join("·") + ")"; }).join(" vs "));
+        if (keys.length > 1) {
+          conflicts.push(fname[f] + " 불일치: " + keys.map(function (k) { return k + "(" + vals[k].join("·") + ")"; }).join(" vs "));
+          docs.forEach(function (d) { if ((d[1].header || {})[f]) locs.push(headerLocOf(d[0], d[1], f)); });
+        }
       });
+      /* 검토 기준(학년도·학기·고사명) 대조 — 기준과 다르면 ①에서 즉시 적발 */
+      if (target) {
+        var ty = String(target.year || "").replace(/[^0-9]/g, "");
+        if (h.year && ty && String(h.year) !== ty) {
+          addConflict("검토 기준 불일치: 문서 " + h.year + "학년도 ↔ 기준 " + ty + "학년도");
+          for (var di1 = 0; di1 < docs.length; di1++) { if (docs[di1][1].header && docs[di1][1].header.year) { locs.push(headerLocOf(docs[di1][0], docs[di1][1], "year")); break; } }
+        }
+        if (h.semester && target.semester && h.semester !== target.semester) {
+          addConflict("검토 기준 불일치: 문서 " + h.semester + " ↔ 기준 " + target.semester);
+          for (var di2 = 0; di2 < docs.length; di2++) { if (docs[di2][1].header && docs[di2][1].header.semester) { locs.push(headerLocOf(docs[di2][0], docs[di2][1], "semester")); break; } }
+        }
+        if (h.exam && target.exam && !examNameEq(h.exam, target.exam)) {
+          addConflict("검토 기준 불일치: 문서 " + h.exam + " ↔ 기준 " + target.exam);
+          for (var di3 = 0; di3 < docs.length; di3++) { if (docs[di3][1].header && docs[di3][1].header.exam) { locs.push(headerLocOf(docs[di3][0], docs[di3][1], "exam")); break; } }
+        }
+      }
+      /* 학교 시험일정표 대조 — 학년·과목으로 행을 찾아 시행일·교시를 맞춰 봅니다 */
+      var schedNote = "", schedUnk = [];
+      if (schedule && schedule.rows && schedule.rows.length) {
+        var sg = h.grade || "", ss = h.subject || "";
+        var cands = [];
+        schedule.rows.forEach(function (r, i) { if ((!r.grade || r.grade === sg) && (!r.subject || r.subject === ss)) cands.push({ r: r, i: i }); });
+        var pickC = null;
+        if (cands.length) {
+          var dateHit = cands.filter(function (c) { return h.date && c.r.date === h.date; });
+          pickC = dateHit.length ? dateHit[0] : cands[0];
+        }
+        if (!pickC) {
+          schedUnk.push("시험일정표에 " + (sg || "?") + " " + (ss || "?") + " 일정이 없습니다");
+        } else {
+          var pr = pickC.r;
+          var dOk = !pr.date || !h.date || pr.date === h.date;
+          var pOk = !pr.period || !h.period || pr.period === h.period;
+          if (!h.date && !h.period) {
+            schedUnk.push("문서에서 시행일·교시를 찾지 못해 시험일정표와 대조하지 못함");
+          } else if (!dOk || !pOk) {
+            var dateDoc = null;
+            docs.forEach(function (x) { if (!dateDoc && x[1].header && (x[1].header.date || x[1].header.period)) dateDoc = x; });
+            var dname = dateDoc ? dateDoc[0] : "시험지";
+            addConflict("시험일정표 " + (pr.date || "시행일?") + (pr.period ? " " + pr.period : "") + " ↔ " + dname + " " + (h.date || "시행일?") + (h.period ? " " + h.period : ""));
+            locs.push(mkLoc("시험일정표", schedule.fileName ? "" : "", "시험일정표 " + (pickC.i + 1) + "행", [pr.grade, pr.subject, pr.date, pr.period].filter(Boolean).join(" | ")));
+            if (dateDoc) locs.push(headerLocOf(dateDoc[0], dateDoc[1], "date"));
+          } else {
+            schedNote = " · 시험일정표 일치(" + (sg || "?") + " " + (ss || "?") + " " + (pr.date || "") + " " + (pr.period || "") + ")";
+          }
+        }
+      }
       // 과목코드 규칙
       var subj = h.subject || "";
       var expectCode = EXAM_SUBJECT_CODES[subj];
       var codeBad = "";
       if (expectCode && h.subjectCode && h.subjectCode !== expectCode) codeBad = "과목코드 " + h.subjectCode + " ≠ " + subj + " 코드 " + expectCode;
       else if (expectCode && !h.subjectCode) codeBad = "과목코드가 문서에서 보이지 않음(" + subj + " = " + expectCode + ")";
+      if (codeBad) {
+        addConflict(codeBad);
+        var anyCode = false;
+        docs.forEach(function (d) { if (d[1].header && d[1].header.subjectCode) { anyCode = true; locs.push(headerLocOf(d[0], d[1], "subjectCode")); } });
+        if (!anyCode && paper) locs.push(headerLocOf("시험지", paper, "subjectCode"));
+      }
       // 총점 대조
       var totals = [];
       if (paper) {
@@ -1830,21 +2032,22 @@
       }
       var specTotal = spec ? (spec.specTotalRow || sum || NaN) : NaN;
       if (isFinite(specTotal)) totals.push(["문항정보표", specTotal]);
-      if (spec && isFinite(sum) && isFinite(specTotal) && Math.abs(sum - specTotal) > 0.01) conflicts.push("문항정보표 배점 합 " + trimNum(sum) + " ≠ 합계 칸 " + trimNum(specTotal));
-      if (paper && paper.header && isFinite(paper.header.declaredTotal) && isFinite(paper.paperTotal) && Math.abs(paper.header.declaredTotal - paper.paperTotal) > 0.01) conflicts.push("시험지 표기 총점 " + paper.header.declaredTotal + " ≠ 문항 배점 합 " + trimNum(paper.paperTotal));
-      (paper && paper.pointIssues ? paper.pointIssues : []).forEach(function (x) { conflicts.push(x); });
+      if (spec && isFinite(sum) && isFinite(specTotal) && Math.abs(sum - specTotal) > 0.01) addConflict("문항정보표 배점 합 " + trimNum(sum) + " ≠ 합계 칸 " + trimNum(specTotal), locFromDoc(spec.doc, "문항정보표", /합계|계/, { tableName: "문항정보표" }));
+      if (paper && paper.header && isFinite(paper.header.declaredTotal) && isFinite(paper.paperTotal) && Math.abs(paper.header.declaredTotal - paper.paperTotal) > 0.01) addConflict("시험지 표기 총점 " + paper.header.declaredTotal + " ≠ 문항 배점 합 " + trimNum(paper.paperTotal), headLoc("시험지", paper, /총\s*\(?\s*\d+\s*\)?\s*문항|문항\s*배점/, "요약줄"));
+      (paper && paper.pointIssues ? paper.pointIssues : []).forEach(function (x, xi) { addConflict(x, (paper.pointIssueLocs || [])[xi]); });
       var rubTotal = NaN;
       if (rubric) {
         rubTotal = (rubric.essayItems || []).reduce(function (a, x) { return a + x.pts; }, 0) + (rubric.choiceItems || []).reduce(function (a, x) { return a + x.pts; }, 0);
-        if (rubTotal && isFinite(specTotal) && Math.abs(rubTotal - specTotal) > 0.01) conflicts.push("채점기준표 배점 합 " + trimNum(rubTotal) + " ≠ 문항정보표 총점 " + trimNum(specTotal));
+        var rubLoc = (rubric.essayItems && rubric.essayItems[0]) ? rubricRowLoc(rubric.essayItems[0]) : headLoc("채점기준표", rubric, /채점|정답|모범/, "머리말");
+        if (rubTotal && isFinite(specTotal) && Math.abs(rubTotal - specTotal) > 0.01) addConflict("채점기준표 배점 합 " + trimNum(rubTotal) + " ≠ 문항정보표 총점 " + trimNum(specTotal), rubLoc);
         else if (rubTotal && !spec && paper) {
           var pBase = isFinite(paper.paperTotal) && paper.paperTotal > 0 ? paper.paperTotal : (paper.header && paper.header.declaredTotal) || NaN;
-          if (isFinite(pBase) && Math.abs(rubTotal - pBase) > 0.01) conflicts.push("채점기준표 배점 합 " + trimNum(rubTotal) + " ≠ 시험지 총점 " + trimNum(pBase));
+          if (isFinite(pBase) && Math.abs(rubTotal - pBase) > 0.01) addConflict("채점기준표 배점 합 " + trimNum(rubTotal) + " ≠ 시험지 총점 " + trimNum(pBase), rubLoc);
         }
       }
       if (answer && isFinite(answer.answerTotal) && paper) {
         var essaySum = paper.questions.filter(function (q) { return q.kind === "essay"; }).reduce(function (a, q) { return a + (isFinite(q.points) ? q.points : 0); }, 0);
-        if (essaySum && Math.abs(answer.answerTotal - essaySum) > 0.01) conflicts.push("답안지 서답형 총점 " + trimNum(answer.answerTotal) + " ≠ 시험지 서답형 배점 합 " + trimNum(essaySum));
+        if (essaySum && Math.abs(answer.answerTotal - essaySum) > 0.01) addConflict("답안지 서답형 총점 " + trimNum(answer.answerTotal) + " ≠ 시험지 서답형 배점 합 " + trimNum(essaySum), (answer.subs && answer.subs[0]) ? answerSubLoc(answer.subs[0]) : headLoc("답안지", answer, /답안지|서답형/, "머리말"));
       }
       // 쪽수 표기
       var pages = uniq(docs.reduce(function (a, d) { return a.concat((d[1].header || {}).pageMarks || []); }, []));
@@ -1857,14 +2060,14 @@
       var val = [h.year ? h.year + "학년도" : "", h.grade, h.semester, h.exam, h.subject, h.subjectCode ? "과목코드 " + h.subjectCode : "", h.date ? h.date + (h.period ? " " + h.period : "") : (h.period || ""), docs.length + "/4종"].filter(Boolean).join(" · ");
       var issues = conflicts.slice(); if (codeBad) issues.push(codeBad);
       if (issues.length) return mkCheck("e_header", label, "fail", val, issues.join(" · ") + (missing.length ? " · 미업로드: " + missing.join("·") : ""),
-        { short: "4종 세트의 헤더(학년·과목·고사명·날짜·교시·과목코드·배점)를 같게 맞춰 주세요.", tag: issues[0].length > 26 ? issues[0].slice(0, 26) + "…" : issues[0], guide: "4종 세트 헤더·코드 대조에서 " + issues.join(", ") + "입니다. 시험지·문항정보표·채점기준표·답안지의 과목코드(" + (expectCode ? subj + " " + expectCode : "과목코드 규칙") + ")·학년·과목명·고사명·시행일시·교시·배점을 같게 맞춰 주세요.", source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
+        { short: "4종 세트의 헤더(학년·과목·고사명·날짜·교시·과목코드·배점)를 같게 맞춰 주세요.", tag: issues[0].length > 26 ? issues[0].slice(0, 26) + "…" : issues[0], locations: locs, guide: "4종 세트 헤더·코드 대조에서 " + issues.join(", ") + "입니다. 시험지·문항정보표·채점기준표·답안지의 과목코드(" + (expectCode ? subj + " " + expectCode : "과목코드 규칙") + ")·학년·과목명·고사명·시행일시·교시·배점을 같게 맞춰 주세요.", source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
       var unknowns = [];
       if (missing.length) unknowns.push("미업로드: " + missing.join("·"));
       if (pageNote) unknowns.push(pageNote);
-      if (unknowns.length) return mkCheck("e_header", label, "check", val, unknowns.join(" · "),
-        { short: missing.length ? "4종 세트 중 빠진 문서를 올려 주세요." : pageNote, tag: missing.length ? "4종 중 " + missing.length + "종 누락" : "쪽수 표기 확인 필요", guide: "4종 세트 확인에서 " + unknowns.join(", ") + ". 시험지·문항정보표·채점기준표·답안지 4종을 모두 올리고 각 문서 하단의 쪽수(예: 1/8)를 확인해 주세요.", source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
-      return mkCheck("e_header", label, "pass", val, "4종 세트의 과목코드·학년·과목명·고사명·시행일시·교시·총점이 모두 일치하고 쪽수 표기(" + pages.join(", ") + ")가 확인됩니다.",
-        { source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
+      schedUnk.forEach(function (x) { unknowns.push(x); });
+      if (unknowns.length) return mkCheck("e_header", label, "check", val, unknowns.join(" · ") + schedNote, { short: missing.length ? "4종 세트 중 빠진 문서를 올려 주세요." : (pageNote || unknowns[0]), tag: missing.length ? "4종 중 " + missing.length + "종 누락" : "쪽수 표기 확인 필요", locations: locs, guide: "4종 세트 확인에서 " + unknowns.join(", ") + ". 시험지·문항정보표·채점기준표·답안지 4종을 모두 올리고 각 문서 하단의 쪽수(예: 1/8)를 확인해 주세요.", source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
+      return mkCheck("e_header", label, "pass", val, "4종 세트의 과목코드·학년·과목명·고사명·시행일시·교시·총점이 모두 일치하고 쪽수 표기(" + pages.join(", ") + ")가 확인됩니다." + schedNote,
+        { locations: locs, source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
     }
 
     /* ② 서답형 40% & 총점 100 & 부분점수 — 문항정보표가 없으면 시험지·채점기준표·답안지로 검산 */
@@ -1873,16 +2076,21 @@
       var subj = h.subject || "";
       var isEssaySubj = !!(E.getSubject(subj) && E.getSubject(subj).essay);
       var fails = [], unknowns = [], partialTxt = "채점기준표 없음";
+      var essayLocs = [];
+      var specSumLoc = spec ? locFromDoc(spec.doc, "문항정보표", /합계|계/, { tableName: "문항정보표" }) : null;
+      var specEssayIt = spec ? (spec.specItems || items).filter(function (x) { return x.type === "essay"; })[0] : null;
+      var specEssayLoc = specEssayIt ? specRowLoc(specEssayIt) : null;
+      var paperSumLoc = paper ? locFromDoc(paper.doc, "시험지", /총\s*\(?\s*\d+\s*\)?\s*문항/, { order: "p", where: "요약줄" }) : null;
       var total = NaN, essayPts = NaN, essayCnt = 0, ratio = NaN, totalNote = "", pSum = NaN, subCnt = 0;
       if (spec) {
         total = isFinite(spec.specTotalRow) ? spec.specTotalRow : sum;
         essayPts = items.filter(function (it) { return it.type === "essay"; }).reduce(function (a, it) { return a + it.p; }, 0);
         essayCnt = items.filter(function (it) { return it.type === "essay"; }).length;
         if (items.length === 0) unknowns.push("문항을 찾지 못함");
-        if (total !== 100) fails.push("총점 " + trimNum(total) + "점 (100점 아님)");
-        if (isFinite(spec.ratioSum) && spec.ratioCnt && Math.abs(spec.ratioSum - 100) > 0.01) fails.push("문항정보표 비율(%) 합 " + trimNum(spec.ratioSum) + "% (100% 아님)");
+        if (total !== 100) { fails.push("총점 " + trimNum(total) + "점 (100점 아님)"); essayLocs.push(specSumLoc); }
+        if (isFinite(spec.ratioSum) && spec.ratioCnt && Math.abs(spec.ratioSum - 100) > 0.01) { fails.push("문항정보표 비율(%) 합 " + trimNum(spec.ratioSum) + "% (100% 아님)"); essayLocs.push(specEssayLoc || specSumLoc); }
         if (isFinite(total) && total > 0) ratio = Math.round(essayPts / total * 1000) / 10;
-        if (isEssaySubj && isFinite(ratio) && ratio < 40 - 0.01) fails.push("서답형 " + trimNum(ratio) + "% (기준 40% 이상)");
+        if (isEssaySubj && isFinite(ratio) && ratio < 40 - 0.01) { fails.push("서답형 " + trimNum(ratio) + "% (기준 40% 이상)"); essayLocs.push(specEssayLoc || specSumLoc); }
       } else {
         // 문항정보표 없음 → 시험지 본문(서답형 문항·배점)과 채점기준표·답안지로 검산
         unknowns.push("문항정보표 없음 — 난이도·역배점·비율 합은 문항정보표가 있어야 확인");
@@ -1912,12 +2120,12 @@
         }
         if (isFinite(total) && total > 0) {
           ratio = Math.round(essayPts / total * 1000) / 10;
-          if (Math.abs(total - 100) > 0.01) fails.push("총점 " + trimNum(total) + "점 (100점 아님)");
-          if (isEssaySubj && ratio < 40 - 0.01) fails.push("서답형 " + trimNum(ratio) + "% (기준 40% 이상)");
+          if (Math.abs(total - 100) > 0.01) { fails.push("총점 " + trimNum(total) + "점 (100점 아님)"); essayLocs.push(paperSumLoc || (rubric && rubric.essayItems && rubric.essayItems[0] ? rubricRowLoc(rubric.essayItems[0]) : null)); }
+          if (isEssaySubj && ratio < 40 - 0.01) { fails.push("서답형 " + trimNum(ratio) + "% (기준 40% 이상)"); essayLocs.push(paperSumLoc); }
         } else unknowns.push("총점을 찾지 못함");
         if (paper && !essayCnt && isFinite(pSum) && pSum > 0) {
           essayPts = 0; ratio = 0;
-          if (isEssaySubj) fails.push("서답형 문항을 찾지 못함(서답형 0점)");
+          if (isEssaySubj) { fails.push("서답형 문항을 찾지 못함(서답형 0점)"); essayLocs.push(paperSumLoc); }
         }
       }
       // 가지문제(소문항) 수 — 대문항 수(essayCnt)와 구분: 시험지 소문항 → 채점기준표 소문항 → 답안지 소문항 순으로 보완
@@ -1928,15 +2136,15 @@
       if (rubric) {
         var es = rubric.essayItems || [];
         if (!es.length) unknowns.push("채점기준표에서 서답형 문항을 찾지 못함");
-        else if (rubric.partMissing.length) fails.push("부분점수 기준 없음: " + rubric.partMissing.join(", ") + " ★감사확인대상");
+        else if (rubric.partMissing.length) { fails.push("부분점수 기준 없음: " + rubric.partMissing.join(", ") + " ★감사확인대상"); (rubric.partMissingLocs || []).forEach(function (l) { essayLocs.push(l); }); }
         partialTxt = es.length ? "부분점수 기준 가지문제 " + es.length + "개 " + (rubric.partMissing.length ? "누락 " + rubric.partMissing.length + "건" : "모두 명시") : "채점기준표 서답형 항목 없음";
       } else unknowns.push("채점기준표 없음");
       var subTxt = subCnt > 0 ? "(가지문제 " + subCnt + "개)" : "";
       var val = "서답형 " + essayCnt + "문항" + subTxt + " " + trimNum(essayPts) + "점 / " + trimNum(total) + "점 = " + (isFinite(ratio) ? trimNum(ratio) + "%" : "?") + (isEssaySubj ? " (기준 40% 이상)" : " (교과협의회 결정 교과)") + " · 총점 " + trimNum(total) + "점" + totalNote + " · " + partialTxt;
       if (fails.length) return mkCheck("e_essay", label, "fail", val, fails.join(" · "),
-        { short: "서답형 40% 이상·총점 100점·부분점수 기준을 갖춰 주세요.", tag: fails[0].length > 26 ? fails[0].slice(0, 26) + "…" : fails[0], guide: "고사 원안에서 " + fails.join(", ") + "입니다. 국어·수학·영어·사회(역사 포함)·과학은 지필 만점의 40% 이상을 서답형(서·논술형)으로 출제하고, 총점은 100점, 채점기준표에는 단계별 부분점수 기준을 명시해야 합니다(★감사확인대상).", source: "시행지침 2.평가방법 나.1) · 노션 고사원안 검토 확인사항" });
+        { short: "서답형 40% 이상·총점 100점·부분점수 기준을 갖춰 주세요.", tag: fails[0].length > 26 ? fails[0].slice(0, 26) + "…" : fails[0], locations: essayLocs, guide: "고사 원안에서 " + fails.join(", ") + "입니다. 국어·수학·영어·사회(역사 포함)·과학은 지필 만점의 40% 이상을 서답형(서·논술형)으로 출제하고, 총점은 100점, 채점기준표에는 단계별 부분점수 기준을 명시해야 합니다(★감사확인대상).", source: "시행지침 2.평가방법 나.1) · 노션 고사원안 검토 확인사항" });
       if (unknowns.length) return mkCheck("e_essay", label, "check", val, unknowns.join(" · "),
-        { short: !spec ? "문항정보표를 올리면 난이도·비율까지 확인합니다 (서답형 비중은 시험지 기준 계산)." : "서답형·총점·부분점수 기준을 직접 확인해 주세요.", tag: !spec ? "문항정보표 없음" : "확인 필요", guide: "확인하지 못한 항목: " + unknowns.join(", "), source: "시행지침 2.평가방법 나.1)" });
+        { short: !spec ? "문항정보표를 올리면 난이도·비율까지 확인합니다 (서답형 비중은 시험지 기준 계산)." : "서답형·총점·부분점수 기준을 직접 확인해 주세요.", tag: !spec ? "문항정보표 없음" : "확인 필요", locations: essayLocs, guide: "확인하지 못한 항목: " + unknowns.join(", "), source: "시행지침 2.평가방법 나.1)" });
       return mkCheck("e_essay", label, "pass", val, "서답형 배점이 기준(40% 이상)을 충족하고 총점 100점·부분점수 기준이 모두 명시되어 있습니다.",
         { source: "시행지침 2.평가방법 나.1) · 노션 고사원안 검토 확인사항" });
     }
@@ -1953,8 +2161,12 @@
       if (Math.abs(diff.easy - 30) > tol) dv.push("쉬움 " + trimNum(diff.easy) + "%(기준 30±5)");
       if (Math.abs(diff.normal - 50) > tol) dv.push("보통 " + trimNum(diff.normal) + "%(기준 50±5)");
       if (Math.abs(diff.hard - 20) > tol) dv.push("어려움 " + trimNum(diff.hard) + "%(기준 20±5)");
+      var diffLocs = [];
+      if (Math.abs(diff.easy - 30) > tol) { var itE = items.filter(function (x) { return x.lvl === "e"; })[0]; if (itE) diffLocs.push(specRowLoc(itE)); }
+      if (Math.abs(diff.normal - 50) > tol) { var itN = items.filter(function (x) { return x.lvl === "n"; })[0]; if (itN) diffLocs.push(specRowLoc(itN)); }
+      if (Math.abs(diff.hard - 20) > tol) { var itH = items.filter(function (x) { return x.lvl === "h"; })[0]; if (itH) diffLocs.push(specRowLoc(itH)); }
       return mkCheck("e_diff", label, "fail", val, "기준(30·50·20%)에서 벗어남 — " + dv.join(", "),
-        { short: "난이도 비율을 쉬움:보통:어려움 = 3:5:2로 조정해 주세요.", tag: "난이도 " + trimNum(diff.easy) + ":" + trimNum(diff.normal) + ":" + trimNum(diff.hard), guide: "문항정보표의 난이도 비율이 쉬움 " + trimNum(diff.easy) + "%, 보통 " + trimNum(diff.normal) + "%, 어려움 " + trimNum(diff.hard) + "%입니다. 쉬움:보통:어려움 = 3:5:2(30·50·20%, ±5%p, 배점 합 기준)에 맞도록 조정해 주세요.", source: "노션 고사원안 검토 확인사항 (3:5:2)" });
+        { short: "난이도 비율을 쉬움:보통:어려움 = 3:5:2로 조정해 주세요.", tag: "난이도 " + trimNum(diff.easy) + ":" + trimNum(diff.normal) + ":" + trimNum(diff.hard), locations: diffLocs, guide: "문항정보표의 난이도 비율이 쉬움 " + trimNum(diff.easy) + "%, 보통 " + trimNum(diff.normal) + "%, 어려움 " + trimNum(diff.hard) + "%입니다. 쉬움:보통:어려움 = 3:5:2(30·50·20%, ±5%p, 배점 합 기준)에 맞도록 조정해 주세요.", source: "노션 고사원안 검토 확인사항 (3:5:2)" });
     }
 
     /* ④ 역배점 금지 (세부 규칙) */
@@ -1975,11 +2187,24 @@
       });
       byPoint.forEach(function (a) { byPoint.forEach(function (b) { if (a.p < b.p && a.h > 0 && b.e > 0) errors.push(trimNum(a.p) + "점(어려움) ↔ " + trimNum(b.p) + "점(쉬움) 역배점"); }); });
       errors = uniq(errors); warns = uniq(warns);
+      var revLocs = [];
+      var itemsLive = !(set.override && set.override.byPoint && set.override.byPoint.length);
+      if (itemsLive) {
+        byPoint.forEach(function (r) {
+          if (r.p === minP && r.h > 0 && pts.length > 1) { var it1 = items.filter(function (x) { return x.p === r.p && x.lvl === "h"; })[0]; if (it1) revLocs.push(specRowLoc(it1)); }
+          if ((r.p === 4 || r.p === 5) && r.e > 0) { var it2 = items.filter(function (x) { return x.p === r.p && x.lvl === "e"; })[0]; if (it2) revLocs.push(specRowLoc(it2)); }
+        });
+        byPoint.forEach(function (a) { byPoint.forEach(function (b) { if (a.p < b.p && a.h > 0 && b.e > 0) { var it3 = items.filter(function (x) { return x.p === a.p && x.lvl === "h"; })[0]; var it4 = items.filter(function (x) { return x.p === b.p && x.lvl === "e"; })[0]; if (it3) revLocs.push(specRowLoc(it3)); if (it4) revLocs.push(specRowLoc(it4)); } }); });
+        (function () { var sE = 0, cE = 0, sN = 0, cN = 0, sH = 0, cH = 0; items.forEach(function (x) { if (x.lvl === "e") { sE += x.p; cE++; } else if (x.lvl === "n") { sN += x.p; cN++; } else { sH += x.p; cH++; } });
+          if (cE && cN && sE / cE > sN / cN + 1e-9) { var q1 = items.filter(function (x) { return x.lvl === "e"; })[0]; if (q1) revLocs.push(specRowLoc(q1)); }
+          if (cN && cH && sN / cN > sH / cH + 1e-9) { var q2 = items.filter(function (x) { return x.lvl === "n"; })[0]; if (q2) revLocs.push(specRowLoc(q2)); }
+        })();
+      }
       var avgTxt = "쉬움 " + (mE != null ? trimNum(mE) + "점" : "–") + " · 보통 " + (mN != null ? trimNum(mN) + "점" : "–") + " · 어려움 " + (mH != null ? trimNum(mH) + "점" : "–") + " (평균 배점, " + trimNum(minP) + "~" + trimNum(maxP) + "점)";
       if (errors.length) return mkCheck("e_rev", label, "fail", avgTxt, "역배점 확인: " + errors.join(" / "),
-        { short: "높은 배점=어려움, 중간=보통, 낮은 배점=쉬움 원칙으로 배치해 주세요.", tag: "역배점: " + errors[0], guide: "역배점이 확인되었습니다 — " + errors.join(" / ") + ". 높은 배점(5점·4점)은 어려움·보통에, 최저 배점(2점·3점 등)은 쉬움·보통에 배치하고, 최저 배점 문항을 어려움에 넣지 않습니다.", source: "노션 고사원안 검토 확인사항 (역배점 금지)" });
+        { short: "높은 배점=어려움, 중간=보통, 낮은 배점=쉬움 원칙으로 배치해 주세요.", tag: "역배점: " + errors[0], locations: revLocs, guide: "역배점이 확인되었습니다 — " + errors.join(" / ") + ". 높은 배점(5점·4점)은 어려움·보통에, 최저 배점(2점·3점 등)은 쉬움·보통에 배치하고, 최저 배점 문항을 어려움에 넣지 않습니다.", source: "노션 고사원안 검토 확인사항 (역배점 금지)" });
       if (warns.length) return mkCheck("e_rev", label, "check", avgTxt, "역배점은 없지만 경고: " + warns.join(" / "),
-        { short: warns[0], tag: warns[0].slice(0, 24), guide: "역배점(낮은 배점=어려움)은 없으나 " + warns.join(", ") + ". 4·5점 문항은 어려움 또는 보통에 배치하는 것이 원칙입니다(쉬움 배치는 경고).", source: "노션 고사원안 검토 확인사항 (역배점 금지)" });
+        { short: warns[0], tag: warns[0].slice(0, 24), locations: revLocs, guide: "역배점(낮은 배점=어려움)은 없으나 " + warns.join(", ") + ". 4·5점 문항은 어려움 또는 보통에 배치하는 것이 원칙입니다(쉬움 배치는 경고).", source: "노션 고사원안 검토 확인사항 (역배점 금지)" });
       return mkCheck("e_rev", label, "pass", avgTxt, "높은 배점일수록 어려움에 배치되었고 최저 배점이 어려움에 들어가지 않았습니다. 역배점이 없습니다.",
         { source: "노션 고사원안 검토 확인사항 (역배점 금지)" });
     }
@@ -2104,11 +2329,39 @@
         var blankUn = (answer.answerBlanks || []).filter(function (n) { return pnos.indexOf(n) < 0; });
         if (blankUn.length) notes.push("답안지 빈 문항 칸 " + blankUn.join("·") + " (시험지에 없음)");
       }
+      /* 이슈 문구에서 문항·소문항·답안지 칸을 읽어 위치 정보를 붙입니다 */
+      var numLocs = [];
+      function qByNo(no) { var qq = paper ? (paper.questions || []) : []; for (var z = 0; z < qq.length; z++) if (qq[z].no === no) return qq[z]; return null; }
+      function qBySubLabel(lb) {
+        var mm = String(lb).match(/^(\d{1,2})-(\d{1,2})$/); if (!mm) return null;
+        var qs2 = qByNo(parseInt(mm[1], 10)); if (!qs2) return null;
+        var sb2 = (qs2.subs || []).filter(function (x) { return x.label === lb; })[0];
+        return sb2 ? { q: qs2, sub: sb2 } : null;
+      }
+      uniq(issues.concat(unknown)).forEach(function (msg) {
+        var m;
+        if ((m = msg.match(/^(\d{1,2})-(\d{1,2})번 /))) { var hs = qBySubLabel(m[1] + "-" + m[2]); if (hs) numLocs.push(qLoc("시험지", hs.q, hs.sub)); return; }
+        if ((m = msg.match(/^(\d{1,2})번 /))) { var q1 = qByNo(parseInt(m[1], 10)); if (q1) numLocs.push(qLoc("시험지", q1)); return; }
+        if ((m = msg.match(/소문항 (\d{1,2}-\d{1,2})/))) { var hs2 = qBySubLabel(m[1]); if (hs2) { numLocs.push(qLoc("시험지", hs2.q, hs2.sub)); return; } var as = ((answer && answer.subs) || []).filter(function (x) { return x.label === m[1]; })[0]; if (as) { numLocs.push(answerSubLoc(as)); return; } }
+        if (/^시험지 표기 \d+문항/.test(msg) || /^시험지 문항번호 \d+ 누락/.test(msg)) { numLocs.push(locFromDoc(paper.doc, "시험지", /총\s*\(?\s*\d+\s*\)?\s*문항/, { order: "p", where: "요약줄" })); return; }
+        if (/^시험지 문항번호 중복/.test(msg)) { var dm = msg.match(/중복: (\d+)/); var dq = dm ? qByNo(parseInt(dm[1], 10)) : null; if (dq) numLocs.push(qLoc("시험지", dq)); return; }
+        if (/^시험지 문항번호\(/.test(msg)) { if (paper && paper.questions && paper.questions[0]) numLocs.push(qLoc("시험지", paper.questions[0])); if (items[0]) numLocs.push(specRowLoc(items[0])); return; }
+        if (/^채점기준표 문항번호/.test(msg)) { var ri2 = rubric && rubric.essayItems && rubric.essayItems[0]; numLocs.push(ri2 ? rubricRowLoc(ri2) : locFromDoc(rubric.doc, "채점기준표", /문항|배점/, { tableName: "채점표" })); return; }
+        if (/^답안지 빈 문항 칸/.test(msg)) {
+          var mm2 = msg.match(/칸 ([\d·]+)/); var firstB = mm2 ? parseInt(mm2[1].split("·")[0], 10) : NaN;
+          var br = ((answer && answer.answerBlankRows) || []).filter(function (x) { return x.no === firstB; })[0];
+          if (br) numLocs.push(mkLoc("답안지", br.pageText, "답안지 " + ((br.row || 0) + 1) + "행 (" + br.no + "번 빈 칸)", br.rawRow));
+          return;
+        }
+        if (/^답안지 소문항 번호 판독/.test(msg)) { if (answer && answer.subs && answer.subs[0]) numLocs.push(answerSubLoc(answer.subs[0])); else numLocs.push(locFromDoc(answer.doc, "답안지", /서답형|답안지/, { order: "p", where: "머리말" })); return; }
+        if (/^답안지 문항번호/.test(msg) || /^답안지 소문항/.test(msg)) { if (answer && answer.subs && answer.subs[0]) numLocs.push(answerSubLoc(answer.subs[0])); return; }
+        if (/^문항정보표 문항번호/.test(msg)) { if (items[0]) numLocs.push(specRowLoc(items[0])); return; }
+      });
       var val = "문항 " + (items.length ? items[0].no + "~" + items[items.length - 1].no : (paper ? (pnos.length ? Math.min.apply(null, pnos) + "~" + Math.max.apply(null, pnos) + "(" + pnos.length + "문항)" : "?") : "?")) + " · 선택형 보기 " + choiceN + "문항 · 서답형 " + essayN + "문항(소문항 " + subTotal + "개)";
       if (issues.length) return mkCheck("e_num", label, "fail", val, issues.join(" · ") + (notes.length ? " · " + notes.join(" · ") : ""),
-        { short: "문항·보기 번호의 순서·누락·중복을 고쳐 주세요.", tag: issues[0], guide: "문항·보기 번호 점검에서 " + issues.join(", ") + "입니다. 문항 번호는 1번부터 빠짐없이, 선택형 보기는 ①~⑤ 순서대로 누락·중복 없이 배열해 주세요.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
+        { short: "문항·보기 번호의 순서·누락·중복을 고쳐 주세요.", tag: issues[0], locations: numLocs, guide: "문항·보기 번호 점검에서 " + issues.join(", ") + "입니다. 문항 번호는 1번부터 빠짐없이, 선택형 보기는 ①~⑤ 순서대로 누락·중복 없이 배열해 주세요.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
       if (unknown.length) return mkCheck("e_num", label, "check", val, unknown.join(" · ") + (notes.length ? " · " + notes.join(" · ") : ""),
-        { short: "문항·보기 번호를 직접 확인해 주세요.", tag: "번호 확인 필요", guide: "확인하지 못한 항목: " + unknown.join(", "), source: "노션 고사원안 검토 확인사항" });
+        { short: "문항·보기 번호를 직접 확인해 주세요.", tag: "번호 확인 필요", locations: numLocs, guide: "확인하지 못한 항목: " + unknown.join(", "), source: "노션 고사원안 검토 확인사항" });
       var numTail = (choiceN === 0 && essayN > 0 ? " 선택형 문항이 없어 보기 번호(①~⑤) 규칙은 적용하지 않습니다(서답형 전용)." : "") + (notes.length ? " " + notes.join(" · ") : "");
       return mkCheck("e_num", label, "pass", val, "문항 번호가 1번부터 연번이고" + (choiceN ? " 선택형 보기는 ①~⑤ 순서대로 누락·중복 없이 배열되었습니다." : " 서답형 소문항 번호도 빠짐없이 연번입니다.") + numTail,
         { source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
@@ -2123,6 +2376,7 @@
       if (!qs.length) return mkCheck("e_wording", label, "check", "문항을 찾지 못함", "시험지에서 문항(발문·보기)을 찾지 못했습니다.",
         { short: "시험지 형식을 직접 확인해 주세요.", tag: "발문 확인 필요", guide: "시험지에서 문항을 찾지 못했습니다. 문항 번호('1.', '[서답형1]') 형식을 확인해 주세요.", source: "노션 고사원안 검토 확인사항" });
       var errors = [], warns = [], stats = { neg: 0, negBold: 0, ending: 0, nextJung: 0, sameHead: 0, lenOrder: 0, choiceN: 0, ox: 0 };
+      var negQs = [];
       var negRe = /(옳지\s*않은|옳지\s*못한|않은\s*(것|학생|설명|경우|사례|내용|것은)|아닌\s*(것|학생|설명|경우|사례|내용)|틀린\s*(것|학생|설명|경우|사례|내용)|없는\s*(것|학생|설명|경우|사례|내용)|잘못된\s*(것|설명|경우|사례)|못한\s*(것|학생)|아니다)/;
       /* O/X 표시형 서답형(예: "옳은 것은 ○, 틀린 것은 X로 표시하시오.")은 소문항이 발문이 아니라 진술문이라
          발문 끝맺음·부정형 질문 비율 규칙을 적용하지 않는다. */
@@ -2141,7 +2395,7 @@
         // 부정형 (서답형은 소문항 발문까지 합쳐서 판단 — O/X 표시형 진술문은 제외)
         var stemAll = stem + (q.kind === "essay" && q.subs && q.subs.length ? " " + q.subs.map(function (sb) { return sb.stem || ""; }).join(" ") : "");
         var neg = !oxInstr && negRe.test(stemAll);
-        if (neg) { stats.neg++; var nw = stemAll.match(negRe); if (nw && boldAll && nw.some(function (w) { return stemAll.indexOf(w) >= 0 && boldAll.indexOf(w) >= 0; })) stats.negBold++; }
+        if (neg) { stats.neg++; negQs.push(q); var nw = stemAll.match(negRe); if (nw && boldAll && nw.some(function (w) { return stemAll.indexOf(w) >= 0 && boldAll.indexOf(w) >= 0; })) stats.negBold++; }
         // 발문 끝맺음
         if (q.kind === "choice") {
           var stemEnd = stem.replace(/\s*\([^()]*\)\s*$/, "").trim();
@@ -2218,11 +2472,26 @@
         }
       }
       ansWarn.forEach(function (w) { warns.push(w); });
+      var wLocs = [];
+      function wqByNo(no) { for (var z = 0; z < qs.length; z++) if (qs[z].no === no) return qs[z]; return null; }
+      function wqBySub(lb) {
+        var mm = String(lb).match(/^(\d{1,2})-(\d{1,2})$/); if (!mm) return null;
+        var qq = wqByNo(parseInt(mm[1], 10)); if (!qq) return null;
+        var sb = (qq.subs || []).filter(function (x) { return x.label === lb; })[0];
+        return sb ? { q: qq, sub: sb } : null;
+      }
+      errors.concat(warns).forEach(function (msg) {
+        var m;
+        if ((m = msg.match(/^(\d{1,2})-(\d{1,2})번 /))) { var hs = wqBySub(m[1] + "-" + m[2]); if (hs) wLocs.push(qLoc("시험지", hs.q, hs.sub)); return; }
+        if ((m = msg.match(/^(\d{1,2})번[ :]/))) { var q1 = wqByNo(parseInt(m[1], 10)); if (q1) wLocs.push(qLoc("시험지", q1)); return; }
+        if (/^부정형 문항|^부정형 어구/.test(msg) && negQs.length) { wLocs.push(qLoc("시험지", negQs[0])); return; }
+        if (/^정답 번호 편중|^같은 정답 번호/.test(msg)) { var cit = items.filter(function (x) { return x.type === "choice"; })[0]; if (cit) wLocs.push(specRowLoc(cit)); return; }
+      });
       var val = "부정형 " + stats.neg + "/" + qs.length + "(" + trimNum(negRatio) + "%)" + (stats.ox ? " · O/X 표시형 " + stats.ox + "문항" : "") + " · 발문 끝맺음 " + (stats.ending ? "오류 " + stats.ending + "건" : "정상") + " · 다음 중 " + stats.nextJung + "건 · 앞머리 반복 " + stats.sameHead + "문항 · 길이 비오름차순 " + stats.lenOrder + "문항" + (ansDist ? " · 정답 " + ansDist : "");
       if (errors.length) return mkCheck("e_wording", label, "fail", val, errors.concat(warns).join(" · "),
-        { short: "발문 끝맺음·부정형 비율·'다음 중' 사용 규칙을 고쳐 주세요.", tag: errors[0].length > 26 ? errors[0].slice(0, 26) + "…" : errors[0], guide: "발문·답지 규칙에서 " + errors.join(" / ") + "입니다. 선택형은 '~은?/~는?', 서답형은 '~하시오./~값을 구하시오.'로 끝내고, 부정형 질문은 20% 이내로 두며(굵게 강조 지양), 간접자료 없이 '다음 중'을 쓰지 않습니다. 서답형은 '<보기>에서 고르시오.' 대신 보기를 제시한 뒤 서술하게 합니다.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
+        { short: "발문 끝맺음·부정형 비율·'다음 중' 사용 규칙을 고쳐 주세요.", tag: errors[0].length > 26 ? errors[0].slice(0, 26) + "…" : errors[0], locations: wLocs, guide: "발문·답지 규칙에서 " + errors.join(" / ") + "입니다. 선택형은 '~은?/~는?', 서답형은 '~하시오./~값을 구하시오.'로 끝내고, 부정형 질문은 20% 이내로 두며(굵게 강조 지양), 간접자료 없이 '다음 중'을 쓰지 않습니다. 서답형은 '<보기>에서 고르시오.' 대신 보기를 제시한 뒤 서술하게 합니다.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
       if (warns.length) return mkCheck("e_wording", label, "check", val, "주의 표시: " + warns.join(" · "),
-        { short: warns[0], tag: warns[0].slice(0, 26), guide: "발문·답지 규칙에서 오류는 없으나 확인이 필요한 항목이 있습니다 — " + warns.join(", ") + ". 답지 앞머리 반복·답지 길이 배열·정답 번호 분포를 확인해 주세요.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
+        { short: warns[0], tag: warns[0].slice(0, 26), locations: wLocs, guide: "발문·답지 규칙에서 오류는 없으나 확인이 필요한 항목이 있습니다 — " + warns.join(", ") + ". 답지 앞머리 반복·답지 길이 배열·정답 번호 분포를 확인해 주세요.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
       var wordTail = stats.ox ? " O/X 표시형 서답형 " + stats.ox + "문항은 소문항 진술문을 발문 끝맺음·부정형 비율 점검에서 제외했습니다(주요 발문은 ~표시하시오. 확인)." : "";
       return mkCheck("e_wording", label, "pass", val, "부정형 비율(20% 이내)·발문 끝맺음·'다음 중' 사용·답지 규칙을 모두 충족합니다." + wordTail,
         { source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
@@ -2270,13 +2539,16 @@
         if (latinName || hangulName) metaNames.push((metaLabel[m.name] || m.name) + " '" + v + "'");
       });
       metaNames = uniq(metaNames);
+      var exprLocs = [];
+      hits.forEach(function (h) { var t = h.match(/'([^']+)'/); if (t) { var l = locFromDoc(paper.doc, "시험지", new RegExp(escRe(t[1]).replace(/\s+/g, "\\s*")), { order: "p" }); if (l) exprLocs.push(l); } });
+      idWarn.forEach(function (w) { var t = w.match(/'([^']+)'/); if (t) { var l2 = locFromDoc(paper.doc, "시험지", new RegExp(escRe(t[1])), { order: "p" }); if (l2) exprLocs.push(l2); } });
       var metaVal = metaNames.length ? " · 파일 속성 이름 " + metaNames.length + "건(본문 아님)" : "";
       var metaNote = metaNames.length ? " 참고: 파일 속성(메타데이터)에 사람 이름이 남아 있습니다 — " + metaNames.join(", ") + " (본문 아님 · 파일을 배포할 때 속성에서 지우는 것을 권장합니다)." : "";
       var val = "틀리기 쉬운 표현 " + hits.length + "건 · 실명 의심 " + idWarn.filter(function (x) { return /실명|가상/.test(x); }).length + " · 상표·학교명 " + idWarn.filter(function (x) { return /상표|학교/.test(x); }).length + metaVal;
       if (hits.length) return mkCheck("e_expr", label, "fail", val, hits.join(" · ") + (idWarn.length ? " · " + idWarn.join(" · ") : ""),
-        { short: "틀리기 쉬운 표현을 아래 교정안으로 고쳐 주세요.", tag: "표현 " + hits.length + "건", guide: "틀리기 쉬운 표현이 발견되었습니다 — " + hits.join(" / ") + ". 교정안대로 고쳐 주세요." + (idWarn.length ? " 또한 " + idWarn.join(", ") + " — 일반 명칭으로 바꿔 주세요." : ""), source: "노션 고사원안 검토 확인사항 · 틀리기 쉬운 표현 사전" });
+        { short: "틀리기 쉬운 표현을 아래 교정안으로 고쳐 주세요.", tag: "표현 " + hits.length + "건", locations: exprLocs, guide: "틀리기 쉬운 표현이 발견되었습니다 — " + hits.join(" / ") + ". 교정안대로 고쳐 주세요." + (idWarn.length ? " 또한 " + idWarn.join(", ") + " — 일반 명칭으로 바꿔 주세요." : ""), source: "노션 고사원안 검토 확인사항 · 틀리기 쉬운 표현 사전" });
       if (idWarn.length) return mkCheck("e_expr", label, "check", val, idWarn.join(" · ") + metaNote,
-        { short: "학생 실명·특정 상표/회사/신문사 이름은 일반 명칭으로 바꿔 주세요.", tag: "실명·상표 확인", guide: "확인이 필요한 항목: " + idWarn.join(", ") + ". 학생 실명·특정 상표/회사/언론사 이름은 일반 명칭(예: ○○, A사)으로 바꿔 주세요.", source: "노션 고사원안 검토 확인사항 · 실명/상표 주의" });
+        { short: "학생 실명·특정 상표/회사/신문사 이름은 일반 명칭으로 바꿔 주세요.", tag: "실명·상표 확인", locations: exprLocs, guide: "확인이 필요한 항목: " + idWarn.join(", ") + ". 학생 실명·특정 상표/회사/언론사 이름은 일반 명칭(예: ○○, A사)으로 바꿔 주세요.", source: "노션 고사원안 검토 확인사항 · 실명/상표 주의" });
       return mkCheck("e_expr", label, "pass", val, "틀리기 쉬운 표현·실명·특정 상표/언론사 이름이 발견되지 않았습니다." + metaNote,
         { source: "노션 고사원안 검토 확인사항 · 틀리기 쉬운 표현 사전" });
     }
@@ -2310,12 +2582,13 @@
       res.failed.forEach(function (c, i) {
         lines.push((i + 1) + ") " + c.label + " — " + c.value);
         lines.push("   → " + c.guide);
+        locCopyLines(c.locations).forEach(function (l) { lines.push(l); });
       });
     }
     if (res.unknown.length) {
       if (res.failed.length) lines.push("");
       lines.push("확인 필요(직접 확인) " + res.unknown.length + "건: " + res.unknown.map(function (c) { return c.label; }).join(", "));
-      res.unknown.forEach(function (c) { lines.push("   - " + c.label + ": " + c.detail); if (c.guide) lines.push("     → " + c.guide); });
+      res.unknown.forEach(function (c) { lines.push("   - " + c.label + ": " + c.detail); if (c.guide) lines.push("     → " + c.guide); locCopyLines(c.locations).forEach(function (l) { lines.push("  " + l); }); });
     }
     lines.push("");
     lines.push("확인 완료: " + res.checks.filter(function (c) { return c.ok; }).map(function (c) { return c.label; }).join(", "));
@@ -2484,7 +2757,147 @@
     return { rows: combineScores(all), sheets: [], nameCols: nameColsAll, scoreLabel: scoreLabels[0] || "" };
   }
 
+  /* ══════════════ 학교 시험일정표 해석 — 학년·과목·시행일(YYYY-MM-DD)·교시 ══════════════ */
+  function schedSubjectOf(txt) {
+    var t = flat(txt || ""); if (!t) return "";
+    var best = "", bestL = 0;
+    SUBJ_ALIASES.forEach(function (a) {
+      a.slice(1).forEach(function (x) { var fx = flat(x); if (fx && fx.length > bestL && t.indexOf(fx) >= 0) { bestL = fx.length; best = validSubject(a[0]); } });
+    });
+    return best;
+  }
+  function schedDate(s, ctxYear) {
+    var t = String(s == null ? "" : s);
+    var m = t.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+    if (m) return m[1] + "-" + pad2(parseInt(m[2], 10)) + "-" + pad2(parseInt(m[3], 10));
+    m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+    if (m && isFinite(ctxYear)) return ctxYear + "-" + pad2(parseInt(m[1], 10)) + "-" + pad2(parseInt(m[2], 10));
+    m = t.match(/(?:^|\s)(\d{1,2})\s*[.\/]\s*(\d{1,2})(?=\s|\(|$)/);
+    if (m && isFinite(ctxYear)) return ctxYear + "-" + pad2(parseInt(m[1], 10)) + "-" + pad2(parseInt(m[2], 10));
+    return "";
+  }
+  function schedPeriod(s) {
+    var m = String(s == null ? "" : s).match(/(\d{1,2})\s*교시/);
+    return m ? parseInt(m[1], 10) + "교시" : "";
+  }
+  function schedGrade(s) {
+    var m = clean(s).match(/([1-3])\s*학년/);
+    return m ? m[1] + "학년" : "";
+  }
+  function dedupeSchedule(rows) {
+    var seen = {}, out = [];
+    (rows || []).forEach(function (r) {
+      if (!r) return;
+      r.grade = r.grade || ""; r.subject = r.subject || ""; r.date = r.date || ""; r.period = r.period || "";
+      var k = [r.grade, r.subject, r.date, r.period].join("|");
+      if (!seen[k]) { seen[k] = 1; out.push(r); }
+    });
+    return out;
+  }
+  function schedRowFromText(ln, y0) {
+    var t = clean(ln); if (!t) return null;
+    var g = schedGrade(t); if (!g) return null;
+    var dt = schedDate(t, y0), pd = schedPeriod(t);
+    if (!dt && !pd) return null;
+    var sj = schedSubjectOf(t);
+    if (!sj) return null;
+    return { grade: g, subject: sj, date: dt, period: pd };
+  }
+  /* 2차원 표 → 시험일정 행. 세로형(학년·과목·시행일·교시 열)과 가로형(일자·교시 | 1학년 | 2학년 | 3학년 열) 모두 지원 */
+  function parseScheduleFromRows2D(rows2D, ctx) {
+    ctx = ctx || {};
+    rows2D = (rows2D || []).map(function (r) { return Array.isArray(r) ? r.map(function (x) { return String(x == null ? "" : x); }) : [String(r == null ? "" : r)]; });
+    var rows = [], y0 = ctx.year ? parseInt(String(ctx.year).replace(/[^0-9]/g, ""), 10) : NaN;
+    if (!isFinite(y0)) {
+      for (var r0 = 0; r0 < rows2D.length && !isFinite(y0); r0++) {
+        for (var c0 = 0; c0 < rows2D[r0].length; c0++) { var my = rows2D[r0][c0].match(/(20\d{2})\s*학년도/); if (my) { y0 = parseInt(my[1], 10); break; } }
+      }
+    }
+    var headerIdx = -1, cols = null;
+    for (var r = 0; r < rows2D.length && headerIdx < 0; r++) {
+      var row = rows2D[r].map(function (x) { return normLabel(x); });
+      var cc = { grade: -1, subject: -1, date: -1, period: -1 };
+      row.forEach(function (t, ci) {
+        if (!t) return;
+        if (cc.grade < 0 && /^학년$|^학년대상$|^대상학년$/.test(t)) cc.grade = ci;
+        if (cc.subject < 0 && /^과목$|^과목명$|^교과$|^교과명$|^시험과목$/.test(t)) cc.subject = ci;
+        if (cc.date < 0 && /시행일|시험일|일자|날짜|^일시$/.test(t)) cc.date = ci;
+        if (cc.period < 0 && /교시|^시간$|^차시$/.test(t)) cc.period = ci;
+      });
+      var gradeCols = [];
+      row.forEach(function (t, ci) { if (/^[1-3]학년$/.test(t)) gradeCols.push({ c: ci, g: t }); });
+      if (gradeCols.length >= 2 && cc.date >= 0) { headerIdx = r; cols = { matrix: true, gradeCols: gradeCols, date: cc.date, period: cc.period }; break; }
+      if ((cc.grade >= 0 || cc.subject >= 0) && (cc.date >= 0 || cc.period >= 0)) { headerIdx = r; cols = cc; break; }
+    }
+    if (cols) {
+      for (var i = headerIdx + 1; i < rows2D.length; i++) {
+        var cells = rows2D[i] || [], joined = cells.join(" ");
+        if (!clean(joined)) continue;
+        if (/^(구분|합계|비고|※)/.test(normLabel(cells[0] || ""))) continue;
+        if (cols.matrix) {
+          var dateSrc = (cols.date >= 0 ? cells[cols.date] || "" : "") + " " + (cols.period >= 0 ? cells[cols.period] || "" : "");
+          var dt = schedDate(dateSrc, y0) || schedDate(joined, y0);
+          var pd = schedPeriod(dateSrc) || schedPeriod(joined);
+          if (!dt && !pd) continue;
+          cols.gradeCols.forEach(function (gc) {
+            var sv = clean(cells[gc.c] || ""); if (!sv) return;
+            var sj = schedSubjectOf(sv);
+            if (!sj) return;
+            rows.push({ grade: gc.g, subject: sj, date: dt, period: pd });
+          });
+        } else {
+          var gTxt = cols.grade >= 0 ? clean(cells[cols.grade] || "") : "";
+          var sTxt = cols.subject >= 0 ? clean(cells[cols.subject] || "") : "";
+          var dateTxt = cols.date >= 0 ? clean(cells[cols.date] || "") : "";
+          var perTxt = cols.period >= 0 ? clean(cells[cols.period] || "") : "";
+          var gr = schedGrade(gTxt) || schedGrade(joined);
+          var sj2 = schedSubjectOf(sTxt) || schedSubjectOf(joined);
+          var dt2 = schedDate(dateTxt + " " + perTxt, y0) || schedDate(joined, y0);
+          var pd2 = schedPeriod(perTxt) || schedPeriod(dateTxt) || schedPeriod(joined);
+          if (!dt2 && !pd2) continue;
+          if (!gr && !sj2) continue;
+          rows.push({ grade: gr || gTxt, subject: sj2 || sTxt, date: dt2, period: pd2 });
+        }
+      }
+    }
+    if (!rows.length) {
+      rows2D.forEach(function (cells) { var x = schedRowFromText((cells || []).join(" "), y0); if (x) rows.push(x); });
+    }
+    return { rows: dedupeSchedule(rows), headerFound: !!cols, year: isFinite(y0) ? String(y0) : "" };
+  }
+  function parseScheduleFromDoc(doc, ctx) {
+    var rows2D = [];
+    (doc.tables || []).forEach(function (tbl) { rows2D = rows2D.concat(tableToMatrix(tbl)); rows2D.push([]); });
+    (doc.paragraphs || []).forEach(function (p) { String(p).split("\n").forEach(function (l) { if (clean(l)) rows2D.push([clean(l)]); }); });
+    if (!rows2D.length) String(doc.text || "").split("\n").forEach(function (l) { if (clean(l)) rows2D.push([clean(l)]); });
+    return parseScheduleFromRows2D(rows2D, ctx);
+  }
+  function parseCsv2D(text) {
+    var raw = String(text == null ? "" : text).replace(/^\uFEFF/, "");
+    var lines = raw.split(/\r\n|\n|\r/).filter(function (l) { return l.trim() !== ""; });
+    var useTab = lines.length && lines[0].indexOf("\t") >= 0 && lines[0].indexOf(",") < 0;
+    return lines.map(function (ln) {
+      if (useTab) return ln.split("\t").map(function (x) { return x.trim().replace(/^"|"$/g, ""); });
+      var out = [], cell = "", q = false;
+      for (var i = 0; i < ln.length; i++) {
+        var ch = ln[i];
+        if (q) { if (ch === '"') { if (ln[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+        else if (ch === '"') q = true;
+        else if (ch === ",") { out.push(cell.trim()); cell = ""; }
+        else cell += ch;
+      }
+      out.push(cell.trim());
+      return out;
+    });
+  }
+  function parseScheduleFromCsvText(text, ctx) { return parseScheduleFromRows2D(parseCsv2D(text), ctx); }
+  function parseScheduleFromText(text, ctx) {
+    var rows2D = String(text == null ? "" : text).split(/\n/).map(function (l) { return [l]; });
+    return parseScheduleFromRows2D(rows2D, ctx);
+  }
+
   global.ANALYZER = {
+    parseScheduleFromRows2D: parseScheduleFromRows2D, parseScheduleFromDoc: parseScheduleFromDoc, parseScheduleFromCsvText: parseScheduleFromCsvText, parseScheduleFromText: parseScheduleFromText, parseCsv2D: parseCsv2D, schedDate: schedDate, schedSubjectOf: schedSubjectOf,
     classifyDoc: classifyDoc, parsePlan: parsePlan, parseDetail: parseDetail, crossCheck: crossCheck, planGuide: planGuide,
     buildSummaryRows: buildSummaryRows, summaryTableText: summaryTableText, summaryCsv: summaryCsv, summaryRowOf: summaryRowOf,
     parseExamDoc: parseExamDoc, buildExamSet: buildExamSet, examSetResult: examSetResult, examGuide: examGuide, examSetKey: examSetKey,

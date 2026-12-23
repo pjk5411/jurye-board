@@ -161,7 +161,11 @@
       } catch (e) { meta = []; }
     }
     var paragraphs = [], tables = [], lines = [], blocks = [], footers = [], headers = [];
+    /* 쪽 번호 추정: <hp:p pageBreak="1"> 명시 페이지 나눔이 있으면 정확한 쪽으로,
+       없으면 문단 줄의 vertpos(쪽 위 기준 세로 위치)가 되돌아가는 지점을 새 쪽으로 본다(CSS 없음 · 추정). */
+    var curPage = 0, prevBottom = null, exactSeen = false;
     for (var si = 0; si < secNames.length; si++) {
+      if (si > 0) { curPage++; prevBottom = null; }
       var xml = await zip.file(secNames[si]).async("string");
       var doc = parseXml(xml);
       if (!doc) continue;
@@ -193,6 +197,19 @@
       var usedTbl = 0;
       // 최상위 문단과 그 안의 표를 순서대로
       top.forEach(function (p) {
+        /* 쪽 나눔 판정 */
+        var explicit = p.getAttribute("pageBreak") === "1" || p.getAttribute("pageBreak") === "true";
+        var ownV = null, ownBottom = null;
+        kids(p, "linesegarray").forEach(function (a) {
+          kids(a, "lineseg").forEach(function (l) {
+            var v = Number(l.getAttribute("vertpos")); if (!isFinite(v)) return;
+            if (ownV == null) ownV = v; ownBottom = ownBottom == null ? v : Math.max(ownBottom, v);
+          });
+        });
+        if (curPage === 0) curPage = 1;
+        else if (explicit) { curPage++; exactSeen = true; }
+        else if (ownV != null && prevBottom != null && ownV < prevBottom - 2000 && ownV < 15000) curPage++;
+        if (ownBottom != null) prevBottom = ownBottom;
         var pd = paraData(p, boldIds);
         var hasTbl = false;
         (function findTbl(el) {
@@ -204,7 +221,7 @@
         })(p);
         if (pd.text) {
           paragraphs.push(pd.text); lines.push(pd.text);
-          blocks.push({ type: "p", text: pd.text, runs: pd.runs, boldText: pd.boldText });
+          blocks.push({ type: "p", text: pd.text, runs: pd.runs, boldText: pd.boldText, page: curPage });
           for (var li = 0; li < pd.text.length; li++) { /* noop */ }
           // 문단 글 줄 단위도 lines에
         }
@@ -214,7 +231,7 @@
               if (n.nodeType !== 1) continue;
               if (n.localName === "tbl") {
                 var tm = tmodels[usedTbl++];
-                if (tm) { tables.push(tm); blocks.push({ type: "tbl", table: tm.index }); }
+                if (tm) { tm.page = curPage; tables.push(tm); blocks.push({ type: "tbl", table: tm.index, page: curPage }); }
               } else if (n.localName !== "tc") walkTbl(n);
             }
           })(p);
@@ -223,7 +240,7 @@
       // 혹시 최상위 수집에서 빠진 표(구조가 특이한 경우) 보정
       while (usedTbl < tmodels.length) {
         var tm2 = tmodels[usedTbl++];
-        tables.push(tm2); blocks.push({ type: "tbl", table: tm2.index });
+        tm2.page = curPage; tables.push(tm2); blocks.push({ type: "tbl", table: tm2.index, page: curPage });
       }
       for (var k = 0; k < tmodels.length; k++) {
         var tm3 = tmodels[k];
@@ -233,7 +250,12 @@
     // 주의: 최상위 수집에서 표 모델 index와 tables 배열 index를 맞춤
     tables.forEach(function (t, i) { t.index = i; });
     blocks.forEach(function (b) { if (b.type === "tbl") b.table = b.table; });
-    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds, footers: footers, headers: headers, meta: meta };
+    /* 쪽 표기 — 명시 페이지 나눔이 있으면 'N쪽', 추정이면 '약 N쪽' */
+    function pageLabel(n) { return exactSeen ? (String(n || 1) + "쪽") : ("약 " + String(n || 1) + "쪽"); }
+    blocks.forEach(function (b) { b.page = b.page || 1; b.pageText = pageLabel(b.page); });
+    tables.forEach(function (t) { t.page = t.page || 1; t.pageText = pageLabel(t.page); });
+    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds, footers: footers, headers: headers, meta: meta,
+      pageCount: curPage || 1, pageEstimated: !exactSeen, pageLabel: pageLabel };
   }
 
   global.HWPXX = { load: load };

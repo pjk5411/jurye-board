@@ -11,6 +11,7 @@
   var H = window.HWPXT;
   var X = window.HWPXX;
   var A = window.ANALYZER;
+  var DOC = window.DOCREADER;
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function numFmt(v) { return String(Math.round(v * 100) / 100); }
@@ -31,7 +32,10 @@
   var state = {
     tab: "plan",
     target: { year: String(NOW_YEAR), semester: "1학기" },
+    examTarget: { year: String(NOW_YEAR), semester: "1학기", exam: "기말고사" },
     planFiles: [], planSeq: 0,
+    planOcr: [], examOcr: [], ocrSeq: 0,
+    schedule: null,
     pairs: [], planSel: null,
     examDocs: [], examSets: [], examSeq: 0, examSel: null,
     stats: null,
@@ -39,6 +43,7 @@
     meta: { exam: "2027학년도 1학기 기말고사", grade: "1학년", subject: "과학" },
     autoSent: { analysis: "", action: "", gap: "" }
   };
+  function extOfName(name) { var t = String(name || ""); var i = t.lastIndexOf("."); return i < 0 ? "" : t.slice(i + 1).toLowerCase(); }
 
   function dateLabel() {
     var d = new Date();
@@ -97,6 +102,14 @@
     else if (res.status === "fail") { el.textContent = res.failed.length + "건 수정 필요"; el.className = "rev-badge bad"; }
     else { el.textContent = "확인 필요 " + res.unknown.length + "건"; el.className = "rev-badge warn"; }
   }
+  function locHead(l) { return [l.role, l.page, l.where].filter(Boolean).join(" · "); }
+  function locHTML(l) {
+    return '<div class="chk-loc"><span class="loc-pin">위치</span><span class="loc-txt">' + esc(locHead(l)) +
+      (l.excerpt ? ' — <span class="loc-ex">“' + esc(l.excerpt) + '”</span>' : "") + "</span></div>";
+  }
+  function locCopyText(c) {
+    return (c.locations || []).map(function (l) { return "   위치: " + locHead(l) + (l.excerpt ? ' — "' + l.excerpt + '"' : ""); }).join("\n");
+  }
   function checkHTML(c, docId) {
     var cls = c.ok ? "pass" : c.unknown ? "warn" : "fail";
     var ico = c.ok ? "✓" : c.unknown ? "?" : "!";
@@ -104,6 +117,7 @@
       '<div class="chk-top"><span class="chk-ico">' + ico + '</span><span class="chk-label">' + esc(c.label) + "</span></div>" +
       '<div class="chk-val">' + esc(c.value) + "</div>" +
       '<div class="chk-detail">' + esc(c.detail) + "</div>" +
+      (c.locations && c.locations.length ? '<div class="chk-locs">' + c.locations.map(locHTML).join("") + "</div>" : "") +
       (!c.ok ? '<div class="chk-guide">↳ ' + esc(c.short || "직접 확인이 필요합니다") + "</div>" : "") +
       (!c.ok ? '<div class="chk-foot"><button class="btn btn--copy" type="button" data-copy="' + esc(c.id) + '" data-doc="' + docId + '">이 항목 안내 복사</button></div>' : "") +
       '<div class="chk-src">근거: ' + esc(c.source || "") + "</div>" +
@@ -161,33 +175,43 @@
 
   async function handlePlanFiles(files) {
     if (!files.length) return;
-    var added = 0, hwpSkipped = false, failed = [], unknown = [], mixedNames = [];
+    var added = 0, hwpSkipped = false, failed = [], unknown = [], mixedNames = [], badType = [], ocrAdded = 0;
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      if (/\.hwp$/i.test(f.name)) { hwpSkipped = true; continue; }
-      if (!/\.hwpx$/i.test(f.name)) { failed.push(f.name); continue; }
+      var ext = extOfName(f.name);
+      if (ext === "hwp") { hwpSkipped = true; continue; }
+      if (["hwpx", "pdf", "jpg", "jpeg", "png"].indexOf(ext) < 0) { badType.push(f.name); continue; }
       try {
-        var buf = await f.arrayBuffer();
-        var doc = await X.load(buf);
+        var r = await DOC.readFile(f, function (st) { showOcrProg("plan", st.text, st.pct); });
+        hideOcrProg("plan");
+        var doc = r.doc;
         var cls = A.classifyDoc(doc, f.name);
-        if (cls.kind === "unknown") { unknown.push(f.name); continue; }
-        var rec = { id: ++state.planSeq, name: f.name, kind: cls.kind, cls: cls, doc: doc, plan: null, detail: null };
+        state.planFiles = state.planFiles.filter(function (x) { return x.name !== f.name; });
+        state.planOcr = state.planOcr.filter(function (d) { return d.name !== f.name; });
+        var rec = { id: ++state.planSeq, name: f.name, kind: cls.kind, cls: cls, doc: doc, plan: null, detail: null, source: r.source, ocr: !!r.ocr, draftId: null };
+        if (r.ocr && r.draft) {
+          var did = ++state.ocrSeq;
+          state.planOcr.push({ id: did, name: f.name, pages: r.draft.pages, kind: r.source === "ocr" ? "image" : "pdf" });
+          rec.draftId = did; ocrAdded++;
+        }
         if (cls.kind === "plan" || cls.kind === "mixed") rec.plan = A.parsePlan(doc, f.name);
         if (cls.kind === "detail" || cls.kind === "mixed") rec.detail = A.parseDetail(doc, f.name);
         if (cls.kind === "mixed") mixedNames.push(f.name);
-        state.planFiles = state.planFiles.filter(function (x) { return x.name !== f.name; });
+        if (cls.kind === "unknown") { unknown.push(f.name); continue; }
         state.planFiles.push(rec);
         added++;
-      } catch (e) { failed.push(f.name); }
+      } catch (e) { hideOcrProg("plan"); failed.push(f.name + (e && e.message ? " — " + e.message : "")); }
     }
+    renderOcrCard("plan");
     if (hwpSkipped) toast(OLD_HWP_MSG);
-    else if (failed.length && !added) toast("파일을 읽지 못했습니다: " + failed[0]);
-    else if (unknown.length && !added) toast("평가계획서·수행평가 세부계획으로 인식하지 못했습니다: " + unknown[0]);
+    else if (badType.length && !added && !unknown.length) toast("지원하지 않는 형식: " + badType[0] + " — .hwpx · .pdf · .jpg/.png");
+    else if (failed.length && !added && !unknown.length) toast("파일을 읽지 못했습니다: " + failed[0]);
+    else if (unknown.length && !added) toast("평가계획서·수행평가 세부계획으로 인식하지 못했습니다" + (ocrAdded ? " — 아래에서 글자를 고쳐 다시 분석해 보세요: " + unknown[0] : ": " + unknown[0]));
     if (added) {
-      var notes = rebuildPairs();
+      rebuildPairs();
       renderPlanAll(true);
       var c = countByStatus(state.pairs);
-      toast(added + "개 분석 완료 — " + state.pairs.length + "쌍 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check);
+      toast(added + "개 분석 완료 — " + state.pairs.length + "쌍 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check + (ocrAdded ? " · 사진 " + ocrAdded + "장은 오타 확인 필요" : ""));
       if (mixedNames.length) setTimeout(function () { toast("한 파일에 평가계획과 세부계획이 함께 있습니다 — 분리해 주세요: " + mixedNames[0]); }, 3400);
     }
   }
@@ -254,7 +278,7 @@
     el.innerHTML = '<span class="fchips-lab">업로드한 파일</span>' + state.planFiles.map(function (f) {
       var c = f.cls;
       var meta = (c.year || "?") + "학년도 " + (c.semester || "?") + " · " + (c.grade || "?") + " " + (c.subject || "?");
-      return '<span class="fchip' + (f.kind === "mixed" ? " warn" : "") + '"><b>' + esc(kindName[f.kind] || f.kind) + "</b> " + esc(meta) + " · " + esc(f.name.length > 34 ? f.name.slice(0, 30) + "…" : f.name) + "</span>";
+      return '<span class="fchip' + (f.kind === "mixed" ? " warn" : "") + '"><b>' + esc(kindName[f.kind] || f.kind) + (f.ocr ? " · 사진OCR" : (f.source === "pdf" ? " · PDF" : "")) + "</b> " + esc(meta) + " · " + esc(f.name.length > 34 ? f.name.slice(0, 30) + "…" : f.name) + "</span>";
     }).join("");
   }
 
@@ -362,6 +386,13 @@
     inp.setAttribute("min", String(YEAR_MIN)); inp.setAttribute("max", String(YEAR_MAX));
     inp.setAttribute("aria-label", "학년도 직접 입력 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
     $("targetYearStepper").setAttribute("aria-label", "검토 기준 학년도 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
+    var exInp = $("examYearInput");
+    if (exInp) {
+      exInp.setAttribute("min", String(YEAR_MIN)); exInp.setAttribute("max", String(YEAR_MAX));
+      exInp.setAttribute("aria-label", "학년도 직접 입력 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
+    }
+    var exStep = $("examYearStepper");
+    if (exStep) exStep.setAttribute("aria-label", "검토 기준 학년도 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
   }
   function syncTargetUI() {
     var year = state.target.year, sem = state.target.semester;
@@ -424,6 +455,271 @@
     $("segTargetSem").addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b) return;
       applyTarget(null, b.dataset.v);
+    });
+  }
+
+  /* ══════════════ OCR 진행 표시 · 사진에서 읽은 글자 미리보기 ══════════════ */
+  function showOcrProg(which, text, pct) {
+    var el = $(which + "OcrProg"); if (!el) return;
+    el.hidden = false;
+    el.querySelector(".ocr-prog-txt").textContent = text || "사진 글자 읽는 중… 0%";
+    var bar = el.querySelector(".ocr-prog-bar i"); if (bar) bar.style.width = Math.max(0, Math.min(100, pct || 0)) + "%";
+  }
+  function hideOcrProg(which) { var el = $(which + "OcrProg"); if (el) el.hidden = true; }
+
+  function ocrListOf(tab) { return tab === "plan" ? state.planOcr : state.examOcr; }
+  function renderOcrCard(tab) {
+    var list = ocrListOf(tab), card = $(tab + "OcrCard"), el = $(tab + "OcrList"), cnt = $(tab + "OcrCnt");
+    if (!card) return;
+    if (!list.length) { card.hidden = true; el.innerHTML = ""; return; }
+    card.hidden = false; cnt.textContent = "· " + list.length + "장";
+    el.innerHTML = list.map(function (d) {
+      var txt = DOC.draftText(d.pages);
+      var meta = d.pages.length > 1 ? d.pages.length + "쪽" : (d.kind === "pdf" ? "스캔 PDF 1쪽" : "사진 1장");
+      return '<div class="ocr-item" data-ocr-id="' + d.id + '">' +
+        '<div class="ocr-item-h"><b>' + esc(d.name) + '</b><span class="ocr-meta">' + meta + ' · 읽은 글자 ' + txt.replace(/\s/g, "").length + '자</span>' +
+        '<button class="btn btn--copy" type="button" data-ocr-redo="' + d.id + '">고친 글자로 다시 분석</button>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-ocr-del="' + d.id + '">빼기</button></div>' +
+        '<textarea class="ocr-text" data-ocr-text="' + d.id + '" rows="5" spellcheck="false" aria-label="' + esc(d.name) + ' OCR 글자 수정">' + esc(txt) + '</textarea></div>';
+    }).join("");
+  }
+  function reanalyzeOcrDoc(tab, d) {
+    try {
+      var doc = DOC.docFromDraft(d.pages);
+      if (tab === "plan") {
+        var cls = A.classifyDoc(doc, d.name);
+        var rec = null; state.planFiles.forEach(function (x) { if (x.draftId === d.id) rec = x; });
+        if (cls.kind === "unknown") {
+          state.planFiles = state.planFiles.filter(function (x) { return x.draftId !== d.id; });
+          rebuildPairs(); renderPlanAll(true);
+          toast("읽은 글자로는 평가계획서로 인식하지 못했습니다 — 글자를 더 고쳐 보세요");
+          return;
+        }
+        if (!rec) { rec = { id: ++state.planSeq, name: d.name, draftId: d.id, source: "ocr", ocr: true }; state.planFiles.push(rec); }
+        rec.doc = doc; rec.kind = cls.kind; rec.cls = cls; rec.plan = null; rec.detail = null; rec.ocr = true;
+        if (cls.kind === "plan" || cls.kind === "mixed") rec.plan = A.parsePlan(doc, d.name);
+        if (cls.kind === "detail" || cls.kind === "mixed") rec.detail = A.parseDetail(doc, d.name);
+        rebuildPairs(); renderPlanAll(true);
+        var c = countByStatus(state.pairs);
+        toast(cls.kind === "unknown" ? "읽은 글자로는 평가계획서로 인식하지 못했습니다 — 글자를 더 고쳐 보세요" : "고친 글자로 다시 분석했습니다 — " + state.pairs.length + "쌍 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check);
+      } else {
+        var parsed = A.parseExamDoc(doc, d.name);
+        parsed.source = "ocr"; parsed.ocr = true;
+        var rec2 = null; state.examDocs.forEach(function (x) { if (x.draftId === d.id) rec2 = x; });
+        if (parsed.kind === "unknown") {
+          state.examDocs = state.examDocs.filter(function (x) { return x.draftId !== d.id; });
+          rebuildExamSets(); renderExamAll(true);
+          toast("읽은 글자로는 고사 원안 4종으로 인식하지 못했습니다 — 글자를 더 고쳐 보세요");
+          return;
+        }
+        if (!rec2) { rec2 = { id: ++state.examSeq, fileName: d.name, draftId: d.id, source: "ocr", ocr: true }; state.examDocs.push(rec2); }
+        rec2.doc = doc; rec2.kind = parsed.kind; rec2.parsed = parsed;
+        rebuildExamSets(); renderExamAll(true);
+        var c2 = countByStatus(state.examSets.map(function (x) { return x.res; }));
+        toast(parsed.kind === "unknown" ? "읽은 글자로는 고사 원안 4종으로 인식하지 못했습니다 — 글자를 더 고쳐 보세요" : "고친 글자로 다시 분석했습니다 — " + state.examSets.length + "세트 · 주의 " + c2.fail + " · 확인 필요 " + c2.check);
+      }
+    } catch (err) { toast("다시 분석하지 못했습니다: " + err.message); }
+  }
+  function bindOcrList(tab) {
+    var el = $(tab + "OcrList"); if (!el) return;
+    el.addEventListener("click", function (e) {
+      var redo = e.target.closest("[data-ocr-redo]"), del = e.target.closest("[data-ocr-del]");
+      var list = ocrListOf(tab), d = null;
+      if (redo) {
+        var id = Number(redo.dataset.ocrRedo);
+        list.forEach(function (x) { if (x.id === id) d = x; });
+        if (!d) return;
+        var ta = el.querySelector('textarea[data-ocr-text="' + id + '"]');
+        d.pages = DOC.pagesFromDraftText(ta ? ta.value : "", d.pages[0] ? d.pages[0].label : "사진 1");
+        reanalyzeOcrDoc(tab, d);
+      } else if (del) {
+        var did = Number(del.dataset.ocrDel);
+        if (tab === "plan") {
+          state.planOcr = state.planOcr.filter(function (x) { return x.id !== did; });
+          state.planFiles = state.planFiles.filter(function (x) { return x.draftId !== did; });
+          rebuildPairs(); renderPlanAll(true);
+        } else {
+          state.examOcr = state.examOcr.filter(function (x) { return x.id !== did; });
+          state.examDocs = state.examDocs.filter(function (x) { return x.draftId !== did; });
+          rebuildExamSets(); renderExamAll(true);
+        }
+        renderOcrCard(tab);
+        toast("사진 문서를 뺐습니다");
+      }
+    });
+  }
+
+  /* ══════════════ 탭② 검토 기준(학년도·학기·고사) ══════════════ */
+  function examTargetLabel() { return state.examTarget.year + "학년도 " + state.examTarget.semester + " " + state.examTarget.exam; }
+  function syncExamTargetUI() {
+    var t = state.examTarget;
+    $("segExamSem").querySelectorAll("button").forEach(function (x) { var on = x.dataset.v === t.semester; x.classList.toggle("is-on", on); x.classList.toggle("acc", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+    $("segExamName").querySelectorAll("button").forEach(function (x) { var on = x.dataset.v === t.exam; x.classList.toggle("is-on", on); x.classList.toggle("acc", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+    var inp = $("examYearInput"); if (inp.value !== String(t.year)) inp.value = t.year;
+    var n = Number(t.year);
+    $("examYearPrev").disabled = !(n > YEAR_MIN);
+    $("examYearNext").disabled = !(n < YEAR_MAX);
+    $("examYearStepper").dataset.year = String(t.year);
+    $("examTargetNote").textContent = "기준: " + examTargetLabel();
+  }
+  function applyExamTarget(year, sem, exam) {
+    if (year != null) state.examTarget.year = String(year);
+    if (sem != null) state.examTarget.semester = sem;
+    if (exam != null) state.examTarget.exam = exam;
+    syncExamTargetUI();
+    state.examSets.forEach(recomputeExamSet);
+    renderExamAll(false);
+    if (state.examSets.length) {
+      var c = countByStatus(state.examSets.map(function (s) { return s.res; }));
+      toast("검토 기준 " + examTargetLabel() + " 적용 — 주의 " + c.fail + " · 확인 필요 " + c.check);
+    }
+  }
+  function bindExamTarget() {
+    function stepYear(delta) {
+      var cur = Number(state.examTarget.year); if (!isFinite(cur)) cur = NOW_YEAR;
+      var nxt = clampYear(cur + delta);
+      if (nxt !== cur) applyExamTarget(String(nxt), null, null);
+    }
+    function commitYearInput() {
+      var inp = $("examYearInput");
+      var typed = parseYear(inp.value);
+      if (!isFinite(typed)) {
+        syncExamTargetUI();
+        toast("학년도는 " + YEAR_MIN + "~" + YEAR_MAX + " 사이 숫자로 넣어 주세요 — " + state.examTarget.year + "학년도로 되돌렸습니다");
+        return;
+      }
+      var nxt = clampYear(typed);
+      if (String(nxt) !== String(state.examTarget.year)) applyExamTarget(String(nxt), null, null);
+      else syncExamTargetUI();
+      if (nxt !== typed) toast("학년도는 " + YEAR_MIN + "~" + YEAR_MAX + " 범위라 " + nxt + "학년도로 맞췄습니다");
+    }
+    $("examYearPrev").addEventListener("click", function () { stepYear(-1); });
+    $("examYearNext").addEventListener("click", function () { stepYear(1); });
+    var yin = $("examYearInput");
+    yin.addEventListener("change", commitYearInput);
+    yin.addEventListener("blur", commitYearInput);
+    yin.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); commitYearInput(); this.blur(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); stepYear(1); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); stepYear(-1); }
+    });
+    $("segExamSem").addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) applyExamTarget(null, b.dataset.v, null); });
+    $("segExamName").addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) applyExamTarget(null, null, b.dataset.v); });
+  }
+
+  /* ══════════════ 학교 시험일정표 — 업로드·수정 미리보기·대조 ══════════════ */
+  function scheduleCtxYear() { return state.examTarget && state.examTarget.year ? state.examTarget.year : String(NOW_YEAR); }
+  function scheduleRowsChanged() { state.examSets.forEach(recomputeExamSet); renderExamAll(false); }
+  function renderSchedule() {
+    var sc = state.schedule;
+    var wrap = $("schedPreviewWrap"), note = $("schedEmptyNote"), tbl = $("schedTable");
+    if (!sc) {
+      wrap.hidden = true; note.hidden = false; tbl.innerHTML = "";
+      $("schedChips").innerHTML = '<span class="schip">일정 <b>0</b>행</span>';
+      $("schedOcrBox").hidden = true;
+      return;
+    }
+    var rows = sc.rows || [];
+    wrap.hidden = false; note.hidden = true;
+    $("schedChips").innerHTML = '<span class="schip">일정 <b>' + rows.length + '</b>행</span>' +
+      (sc.fileName ? '<span class="schip">' + esc(sc.fileName.length > 30 ? sc.fileName.slice(0, 27) + "…" : sc.fileName) + '</span>' : "") +
+      (sc.ocr ? '<span class="schip warn">사진에서 읽음(OCR)</span>' : "");
+    $("schedOcrBox").hidden = !sc.ocr;
+    if (sc.ocr) $("schedOcrText").value = sc.ocrText || "";
+    var html = '<thead><tr><th>#</th><th>학년</th><th>과목</th><th>시행일 (YYYY-MM-DD)</th><th>교시</th><th></th></tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      html += '<tr data-row="' + i + '">' +
+        '<td class="sched-rowno" data-label="#">' + (i + 1) + '</td>' +
+        '<td data-label="학년"><input class="sched-grade" data-field="grade" data-row="' + i + '" value="' + esc(r.grade || "") + '" aria-label="' + (i + 1) + '행 학년"></td>' +
+        '<td data-label="과목"><input class="sched-subject" data-field="subject" data-row="' + i + '" value="' + esc(r.subject || "") + '" aria-label="' + (i + 1) + '행 과목"></td>' +
+        '<td data-label="시행일"><input class="sched-date" data-field="date" data-row="' + i + '" value="' + esc(r.date || "") + '" placeholder="YYYY-MM-DD" aria-label="' + (i + 1) + '행 시행일"></td>' +
+        '<td data-label="교시"><input class="sched-period" data-field="period" data-row="' + i + '" value="' + esc(r.period || "") + '" placeholder="3교시" aria-label="' + (i + 1) + '행 교시"></td>' +
+        '<td class="sched-actions"><button class="rowdel" type="button" data-sched-del="' + i + '" aria-label="' + (i + 1) + '행 삭제">✕</button></td></tr>';
+    });
+    html += "</tbody>";
+    tbl.innerHTML = html;
+  }
+  var SCHED_SAMPLE = [
+    { grade: "1학년", subject: "국어", date: "2027-07-06", period: "1교시" },
+    { grade: "1학년", subject: "수학", date: "2027-07-06", period: "2교시" },
+    { grade: "1학년", subject: "과학", date: "2027-07-07", period: "2교시" },
+    { grade: "2학년", subject: "과학", date: "2027-07-07", period: "3교시" },
+    { grade: "3학년", subject: "과학", date: "2027-07-07", period: "4교시" }
+  ];
+  async function handleScheduleFiles(files) {
+    var f = files && files[0]; if (!f) return;
+    var ext = extOfName(f.name);
+    try {
+      if (ext === "hwp") { toast(OLD_HWP_MSG); return; }
+      var res = null, ocr = false, ocrText = "";
+      showOcrProg("sched", "시험일정표 읽는 중… 0%", 5);
+      if (ext === "hwpx") {
+        var buf = await f.arrayBuffer();
+        var hdoc = await X.load(buf);
+        res = A.parseScheduleFromDoc(hdoc, { year: scheduleCtxYear() });
+      } else if (ext === "xlsx" || ext === "xls") {
+        var xbuf = await f.arrayBuffer();
+        var wb = XLSX.read(xbuf, { type: "array" });
+        var rows2D = [];
+        wb.SheetNames.forEach(function (sn) { var arr = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: "" }); rows2D = rows2D.concat(arr); });
+        res = A.parseScheduleFromRows2D(rows2D, { year: scheduleCtxYear() });
+      } else if (ext === "csv") {
+        var cbuf = await f.arrayBuffer();
+        res = A.parseScheduleFromCsvText(decodeCsv(cbuf), { year: scheduleCtxYear() });
+      } else if (ext === "pdf" || ext === "jpg" || ext === "jpeg" || ext === "png") {
+        var r = await DOC.readFile(f, function (st) { showOcrProg("sched", st.text, st.pct); });
+        res = A.parseScheduleFromDoc(r.doc, { year: scheduleCtxYear() });
+        ocr = !!r.ocr; ocrText = r.draft ? DOC.draftText(r.draft.pages) : "";
+      } else {
+        hideOcrProg("sched");
+        toast("시험일정표는 .hwpx · .xlsx · .csv · .pdf · .jpg/.png 파일을 지원합니다");
+        return;
+      }
+      hideOcrProg("sched");
+      var rows = (res && res.rows) || [];
+      state.schedule = { fileName: f.name, rows: rows, ocr: ocr, ocrText: ocrText };
+      renderSchedule();
+      scheduleRowsChanged();
+      if (rows.length) toast("시험일정표 " + rows.length + "행을 읽었습니다 — 4종 세트와 대조합니다" + (ocr ? " · 사진이므로 오타를 확인해 주세요" : ""));
+      else toast("시험일정표에서 학년·과목·시행일·교시 행을 찾지 못했습니다 — 표에서 직접 추가하거나 고쳐 주세요");
+    } catch (err) { hideOcrProg("sched"); toast("시험일정표를 읽지 못했습니다: " + err.message); }
+  }
+  function bindScheduleEvents() {
+    bindDropzone($("schedDrop"), $("schedInput"), handleScheduleFiles);
+    $("schedSampleBtn").addEventListener("click", function () {
+      applyExamTarget("2027", "1학기", "기말고사");
+      state.schedule = { fileName: "예시 시험일정(2027학년도 1학기 기말고사)", rows: SCHED_SAMPLE.map(function (r) { return { grade: r.grade, subject: r.subject, date: r.date, period: r.period }; }), ocr: false, ocrText: "" };
+      renderSchedule(); scheduleRowsChanged();
+      toast("예시 시험일정 5행을 불러왔습니다 — 검토 기준도 2027학년도 1학기 기말고사로 맞췄습니다");
+    });
+    $("schedAddRow").addEventListener("click", function () {
+      if (!state.schedule) state.schedule = { fileName: "", rows: [], ocr: false, ocrText: "" };
+      state.schedule.rows.push({ grade: "", subject: "", date: "", period: "" });
+      renderSchedule(); scheduleRowsChanged();
+    });
+    $("schedClear").addEventListener("click", function () {
+      state.schedule = null; renderSchedule(); scheduleRowsChanged();
+      toast("시험일정표를 비웠습니다 — 4종 세트 내부 대조만 합니다");
+    });
+    $("schedTable").addEventListener("input", function (e) {
+      var inp = e.target.closest("input[data-field]"); if (!inp || !state.schedule) return;
+      var i = Number(inp.dataset.row), fld = inp.dataset.field;
+      if (!state.schedule.rows[i]) return;
+      state.schedule.rows[i][fld] = inp.value.trim();
+      scheduleRowsChanged();
+    });
+    $("schedTable").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-sched-del]"); if (!b || !state.schedule) return;
+      state.schedule.rows.splice(Number(b.dataset.schedDel), 1);
+      renderSchedule(); scheduleRowsChanged();
+    });
+    $("schedOcrRedo").addEventListener("click", function () {
+      if (!state.schedule) return;
+      var text = $("schedOcrText").value;
+      var res = A.parseScheduleFromText(text, { year: scheduleCtxYear() });
+      state.schedule.rows = res.rows || []; state.schedule.ocrText = text;
+      renderSchedule(); scheduleRowsChanged();
+      toast("고친 글자로 시험일정표 " + state.schedule.rows.length + "행을 다시 읽었습니다");
     });
   }
 
@@ -557,7 +853,7 @@
       var c = null; r.checks.forEach(function (x) { if (x.id === b.dataset.copy) c = x; });
       if (!c) return;
       var title = (r.grade || "학년 미상") + " " + (r.subject || "과목 미상") + " (" + (r.year || "?") + "학년도 " + (r.semester || "?") + ")";
-      copyText("[평가계획·세부계획 교차검증 교정 안내] " + title + " · " + c.label + "\n" + (c.guide || c.detail) + (c.source ? "\n근거: " + c.source : ""), "이 항목 안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
+      copyText("[평가계획·세부계획 교차검증 교정 안내] " + title + " · " + c.label + "\n" + (c.guide || c.detail) + (c.locations && c.locations.length ? "\n" + locCopyText(c) : "") + (c.source ? "\n근거: " + c.source : ""), "이 항목 안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
     });
     $("planSummaryCopy").addEventListener("click", function () {
       var rows = A.buildSummaryRows(state.pairs); if (!rows.length) return;
@@ -592,42 +888,55 @@
   /* ══════════════ ② 고사 원안 4종 세트 검토 ══════════════ */
   async function handleExamFiles(files) {
     if (!files.length) return;
-    var added = 0, hwpSkipped = false, failed = [], unknown = [];
+    var added = 0, hwpSkipped = false, failed = [], unknown = [], badType = [], ocrAdded = 0;
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      if (/\.hwp$/i.test(f.name)) { hwpSkipped = true; continue; }
-      if (!/\.hwpx$/i.test(f.name)) { failed.push(f.name); continue; }
+      var ext = extOfName(f.name);
+      if (ext === "hwp") { hwpSkipped = true; continue; }
+      if (["hwpx", "pdf", "jpg", "jpeg", "png"].indexOf(ext) < 0) { badType.push(f.name); continue; }
       try {
-        var buf = await f.arrayBuffer();
-        var doc = await X.load(buf);
+        var r = await DOC.readFile(f, function (st) { showOcrProg("exam", st.text, st.pct); });
+        hideOcrProg("exam");
+        var doc = r.doc;
         var parsed = A.parseExamDoc(doc, f.name);
-        if (parsed.kind === "unknown") { unknown.push(f.name); continue; }
+        parsed.source = r.source; parsed.ocr = !!r.ocr;
         state.examDocs = state.examDocs.filter(function (x) { return x.fileName !== f.name; });
-        state.examDocs.push({ id: ++state.examSeq, fileName: f.name, kind: parsed.kind, parsed: parsed, doc: doc });
+        state.examOcr = state.examOcr.filter(function (d) { return d.name !== f.name; });
+        var rec = { id: ++state.examSeq, fileName: f.name, kind: parsed.kind, parsed: parsed, doc: doc, source: r.source, ocr: !!r.ocr, draftId: null };
+        if (r.ocr && r.draft) {
+          var did = ++state.ocrSeq;
+          state.examOcr.push({ id: did, name: f.name, pages: r.draft.pages, kind: r.source === "ocr" ? "image" : "pdf" });
+          rec.draftId = did; ocrAdded++;
+        }
+        if (parsed.kind === "unknown") { unknown.push(f.name); continue; }
+        state.examDocs.push(rec);
         added++;
-      } catch (e) { failed.push(f.name); }
+      } catch (e) { hideOcrProg("exam"); failed.push(f.name + (e && e.message ? " — " + e.message : "")); }
     }
+    renderOcrCard("exam");
     if (hwpSkipped) toast(OLD_HWP_MSG);
-    else if (failed.length && !added) toast("파일을 읽지 못했습니다: " + failed[0]);
-    else if (unknown.length && !added) toast("고사 원안 4종으로 인식하지 못했습니다: " + unknown[0]);
+    else if (badType.length && !added && !unknown.length) toast("지원하지 않는 형식: " + badType[0] + " — .hwpx · .pdf · .jpg/.png");
+    else if (failed.length && !added && !unknown.length) toast("파일을 읽지 못했습니다: " + failed[0]);
+    else if (unknown.length && !added) toast("고사 원안 4종으로 인식하지 못했습니다" + (ocrAdded ? " — 아래에서 글자를 고쳐 다시 분석해 보세요: " + unknown[0] : ": " + unknown[0]));
     if (added) {
       rebuildExamSets();
       renderExamAll(true);
-      var c = countByStatus(state.examSets);
-      toast(added + "개 분석 완료 — " + state.examSets.length + "세트 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check);
+      var c = countByStatus(state.examSets.map(function (s) { return s.res; }));
+      toast(added + "개 분석 완료 — " + state.examSets.length + "세트 · 통과 " + c.pass + " · 주의 " + c.fail + " · 확인 필요 " + c.check + (ocrAdded ? " · 사진 " + ocrAdded + "장은 오타 확인 필요" : ""));
     }
   }
   async function handleExamFilesByName(arr) {
     var files = arr.map(function (o) { return { name: o.name, arrayBuffer: function () { return fetch(o.url).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }); } }; });
     await handleExamFiles(files);
   }
+  function examOpts() { return { target: state.examTarget, schedule: state.schedule }; }
   function rebuildExamSets() {
     var groups = A.groupExamSets(state.examDocs.map(function (d) { return d.parsed; }));
     state.examSets = groups.map(function (g) {
       var prev = findExamSet(g.key);
       var set = A.buildExamSet({ key: g.key, files: g.files });
       if (prev && prev.override) set.override = prev.override;
-      var res = A.examSetResult(set);
+      var res = A.examSetResult(set, examOpts());
       return { key: g.key, files: g.files, override: set.override || null, res: res };
     });
     if (!state.examSets.some(function (s) { return s.key === state.examSel; })) state.examSel = state.examSets.length ? state.examSets[0].key : null;
@@ -636,7 +945,7 @@
   function recomputeExamSet(s) {
     var set = A.buildExamSet({ key: s.key, files: s.files });
     set.override = s.override || null;
-    s.res = A.examSetResult(set);
+    s.res = A.examSetResult(set, examOpts());
   }
   var EXAM_KIND_NAMES = { paper: "시험지", spec: "문항정보표", rubric: "채점기준표", answer: "답안지" };
   function examSetTitleOf(s) {
@@ -672,6 +981,9 @@
   function examMetaChips(res) {
     var h = res.header || {}, chips = [];
     if (res.title) chips.push(esc(res.title));
+    var srcFiles = (res.set && res.set.files) || [];
+    if (srcFiles.some(function (f) { return f.ocr; })) chips.push("<b>사진 OCR</b>로 읽음 — 오타 확인");
+    else if (srcFiles.some(function (f) { return f.source === "pdf"; })) chips.push("PDF에서 읽음");
     if (h.subjectCode) chips.push("과목코드 <b>" + esc(h.subjectCode) + "</b>" + (A.EXAM_SUBJECT_CODES[h.subject] ? " (기준 " + A.EXAM_SUBJECT_CODES[h.subject] + ")" : ""));
     if (h.dateRaw || h.date) chips.push("시행일 <b>" + esc(h.date || h.dateRaw) + "</b>" + (h.period ? " " + esc(h.period) : ""));
     if (res.sum) chips.push("총점 <b>" + trimN(res.sum) + "점</b> · 문항 <b>" + res.items.length + "개</b>");
@@ -787,7 +1099,7 @@
   }
   function bindExamEvents() {
     bindDropzone($("examDrop"), $("examInput"), handleExamFiles);
-    $("examSampleBtn").addEventListener("click", function () { $("examSampleBtn").disabled = true; handleExamFilesByName(EXAM_SAMPLES).then(function(){ $("examSampleBtn").disabled = false; }); });
+    $("examSampleBtn").addEventListener("click", function () { applyExamTarget("2027", "1학기", "기말고사"); $("examSampleBtn").disabled = true; handleExamFilesByName(EXAM_SAMPLES).then(function(){ $("examSampleBtn").disabled = false; }); });
     $("examClear").addEventListener("click", function () { state.examDocs = []; state.examSets = []; state.examSel = null; renderExamAll(true); toast("고사 원안 목록을 비웠습니다"); });
     $("examMatrix").addEventListener("click", function (e) {
       var del = e.target.closest("[data-del]");
@@ -818,7 +1130,7 @@
       var s = findExamSet(b.dataset.doc); if (!s) return;
       var c = null; s.res.checks.forEach(function (x) { if (x.id === b.dataset.copy) c = x; });
       if (!c) return;
-      copyText("[고사 원안 검토 교정 안내] " + examSetTitleOf(s) + " · " + c.label + "\n" + (c.guide || c.detail) + (c.source ? "\n근거: " + c.source : ""), "이 항목 안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
+      copyText("[고사 원안 검토 교정 안내] " + examSetTitleOf(s) + " · " + c.label + "\n" + (c.guide || c.detail) + (c.locations && c.locations.length ? "\n" + locCopyText(c) : "") + (c.source ? "\n근거: " + c.source : ""), "이 항목 안내 문구를 복사했습니다 — 메신저에 붙여넣으세요");
     });
     $("btnExamManual").addEventListener("click", function () {
       var s = findExamSet(state.examSel); if (!s) return;
@@ -1185,9 +1497,17 @@
   initPlanSubjectSelect();
   buildYearControls();
   setTarget(String(NOW_YEAR), "1학기");
+  syncExamTargetUI();
   bindTarget();
+  bindExamTarget();
   bindPlanEvents();
   bindExamEvents();
+  bindScheduleEvents();
+  bindOcrList("plan");
+  bindOcrList("exam");
+  renderSchedule();
+  renderOcrCard("plan");
+  renderOcrCard("exam");
   switchTab("plan");
   $("scoreInput").value = E.sampleText();
   renderStats();

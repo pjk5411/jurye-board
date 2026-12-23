@@ -457,3 +457,60 @@ textarea:focus{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px r
 
 .detail-sub{overflow-wrap:anywhere;word-break:break-all}
 .xc-plan,.xc-detail,.mc-ratio,.mc-sum,.fname,.mchip{overflow-wrap:anywhere}
+
+/* ═════════ 2026-12-23 v4 — 오류 위치 · PDF/사진 OCR · 시험일정표 ═════════ */
+.chk-locs{margin-top:5px;display:flex;flex-direction:column;gap:3px}
+.chk-loc{display:flex;flex-wrap:wrap;gap:3px 7px;align-items:flex-start;background:#F3F6FD;border:1px solid #D5E0FA;border-radius:9px;padding:4px 8px;line-height:1.35}
+.loc-pin{flex:0 0 auto;font-size:13.5px;font-weight:800;color:var(--accent-d);background:#fff;border:1px solid #C9D6FF;border-radius:6px;padding:1px 6px;white-space:nowrap}
+.loc-txt{font-size:14.5px;font-weight:700;color:var(--ink2);overflow-wrap:anywhere;min-width:0;flex:1}
+.loc-ex{font-weight:600;color:var(--muted)}
+
+.ocr-prog{margin-top:9px;display:flex;align-items:center;gap:10px;background:var(--accent-soft);border:1px solid #C9D6FF;border-radius:11px;padding:7px 12px}
+.ocr-prog-txt{font-size:15.5px;font-weight:800;color:var(--accent-d);white-space:nowrap}
+.ocr-prog-bar{flex:1;height:10px;border-radius:999px;background:#DCE6FF;overflow:hidden;min-width:60px}
+.ocr-prog-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s}
+
+.ocr-card{border-color:#F0C986;background:#FFFDF7}
+.ocr-banner{font-size:16px;font-weight:800;color:var(--amber);background:var(--amber-soft);border:1px solid #F0C986;border-radius:10px;padding:6px 11px;line-height:1.35}
+.ocr-note{font-size:14.5px;font-weight:600;color:var(--muted);line-height:1.4;margin:5px 0 4px}
+.ocr-item{border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:8px 10px;margin-top:8px}
+.ocr-item-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ocr-item-h b{font-size:16px;font-weight:800;overflow-wrap:anywhere;min-width:0}
+.ocr-meta{font-size:14px;font-weight:700;color:var(--muted);white-space:nowrap}
+.ocr-item-h .btn--copy{margin-left:auto}
+.ocr-item textarea{font-family:var(--mono);font-size:15px;line-height:1.45;min-height:110px;padding:7px 10px;white-space:pre-wrap;overflow:auto;display:block}
+
+.schedule-card .drop-foot{margin-top:8px}
+.sched-table-wrap{margin-top:9px}
+.sched-table{width:100%;border-collapse:collapse;font-size:15px;table-layout:fixed}
+.sched-table th{background:#EEF2F8;color:var(--muted);font-weight:800;font-size:14.5px;padding:6px 6px;text-align:left;border-bottom:1.5px solid var(--line);line-height:1.25}
+.sched-table th:nth-child(1){width:40px}
+.sched-table th:nth-child(2){width:96px}
+.sched-table th:nth-child(3){width:110px}
+.sched-table th:nth-child(4){width:170px}
+.sched-table th:nth-child(5){width:92px}
+.sched-table th:nth-child(6){width:44px}
+.sched-table td{padding:4px 4px;border-bottom:1px solid var(--line2);vertical-align:middle}
+.sched-table td.sched-rowno{font-weight:800;color:var(--muted);font-size:14.5px;text-align:center}
+.sched-table input{width:100%;border:1.5px solid var(--line);border-radius:8px;background:#FBFCFE;padding:5px 8px;font-size:15.5px;font-weight:700;min-width:0}
+.sched-table input:focus{outline:none;border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px rgba(47,95,224,.14)}
+.sched-actions{text-align:center}
+.sched-ocr{margin-top:9px;border-top:1px dashed var(--line);padding-top:8px}
+.sched-ocr-lab{display:block;font-size:14.5px;font-weight:800;color:var(--ink2);margin:7px 0 4px}
+.sched-ocr-foot{display:flex;justify-content:flex-end;margin-top:6px}
+
+@media (max-width: 960px){
+  .ocr-item-h .btn--copy{margin-left:0}
+  .sched-table{display:block}
+  .sched-table thead{display:none}
+  .sched-table tbody{display:block}
+  .sched-table tr{display:grid;grid-template-columns:minmax(0,1fr) 38px;gap:4px 8px;border:1.5px solid var(--line2);border-radius:12px;padding:8px 10px;margin-top:8px;background:#FBFCFE}
+  .sched-table td{display:flex;align-items:center;gap:8px;border:0;padding:2px 0;min-width:0}
+  .sched-table td::before{content:attr(data-label);font-size:14px;font-weight:800;color:var(--soft);width:52px;flex:0 0 auto}
+  .sched-table td.sched-rowno{grid-column:1 / 2;justify-self:start;font-size:15px}
+  .sched-table td.sched-rowno::before{display:none}
+  .sched-table td.sched-actions{grid-column:2 / 3;grid-row:1 / 2;justify-self:end;align-self:start}
+  .sched-table td.sched-actions::before{display:none}
+  .sched-table td:not(.sched-rowno):not(.sched-actions){grid-column:1 / -1}
+  .sched-table td:not(.sched-rowno):not(.sched-actions) input{flex:1;width:auto}
+}
