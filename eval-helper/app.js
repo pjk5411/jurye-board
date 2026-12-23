@@ -617,15 +617,33 @@
       wrap.hidden = true; note.hidden = false; tbl.innerHTML = "";
       $("schedChips").innerHTML = '<span class="schip">일정 <b>0</b>행</span>';
       $("schedOcrBox").hidden = true;
+      $("schedZeroWarn").hidden = true;
+      $("schedPeriodNotice").hidden = true;
       return;
     }
     var rows = sc.rows || [];
     wrap.hidden = false; note.hidden = true;
-    $("schedChips").innerHTML = '<span class="schip">일정 <b>' + rows.length + '</b>행</span>' +
+    var zeroWarn = !!(sc.fileName && rows.length === 0);
+    $("schedZeroWarn").hidden = !zeroWarn;
+    if (zeroWarn) {
+      $("schedZeroWarn").innerHTML = '⚠ 시험일정표를 올렸지만 읽은 일정이 0행입니다 — 표를 직접 확인·추가하기 전에는 시행일·교시 대조가 되지 않습니다' +
+        (sc.parseError ? ' <span class="sched-warn-sub">(' + esc(sc.parseError) + ')</span>' : "");
+    }
+    $("schedChips").innerHTML = '<span class="schip' + (zeroWarn ? ' warn' : '') + '">일정 <b>' + rows.length + '</b>행</span>' +
       (sc.fileName ? '<span class="schip">' + esc(sc.fileName.length > 30 ? sc.fileName.slice(0, 27) + "…" : sc.fileName) + '</span>' : "") +
-      (sc.ocr ? '<span class="schip warn">사진에서 읽음(OCR)</span>' : "");
+      (sc.ocr ? '<span class="schip warn">사진에서 읽음(OCR)</span>' : "") +
+      (sc.periodInferred && sc.periodConfirmed ? '<span class="schip ok">교시 추정 확인됨</span>' : "");
     $("schedOcrBox").hidden = !sc.ocr;
     if (sc.ocr) $("schedOcrText").value = sc.ocrText || "";
+    /* 교시 머리글이 잘려 추정한 경우 — 교시 번호를 확인/미세 조정하도록 안내 */
+    var pNotice = $("schedPeriodNotice");
+    if (sc.periodInferred && !sc.periodConfirmed) {
+      pNotice.hidden = false;
+      var fp = sc.firstPeriod || 1;
+      $("schedFirstPeriodLabel").textContent = "왼쪽 첫 칸 = " + fp + "교시";
+      $("schedShiftPrev").disabled = fp <= 1;
+      $("schedShiftNext").disabled = fp >= 8;
+    } else pNotice.hidden = true;
     var html = '<thead><tr><th>#</th><th>학년</th><th>과목</th><th>시행일 (YYYY-MM-DD)</th><th>교시</th><th></th></tr></thead><tbody>';
     rows.forEach(function (r, i) {
       html += '<tr data-row="' + i + '">' +
@@ -667,7 +685,7 @@
         var cbuf = await f.arrayBuffer();
         res = A.parseScheduleFromCsvText(decodeCsv(cbuf), { year: scheduleCtxYear() });
       } else if (ext === "pdf" || ext === "jpg" || ext === "jpeg" || ext === "png") {
-        var r = await DOC.readFile(f, function (st) { showOcrProg("sched", st.text, st.pct); });
+        var r = await DOC.readFile(f, function (st) { showOcrProg("sched", st.text, st.pct); }, { gridTable: true });
         res = A.parseScheduleFromDoc(r.doc, { year: scheduleCtxYear() });
         ocr = !!r.ocr; ocrText = r.draft ? DOC.draftText(r.draft.pages) : "";
       } else {
@@ -677,23 +695,31 @@
       }
       hideOcrProg("sched");
       var rows = (res && res.rows) || [];
-      state.schedule = { fileName: f.name, rows: rows, ocr: ocr, ocrText: ocrText };
+      state.schedule = {
+        fileName: f.name, rows: rows, ocr: ocr, ocrText: ocrText, parseError: null,
+        periodInferred: !!(res && res.periodInferred), periodConfirmed: false, firstPeriod: 1
+      };
       renderSchedule();
       scheduleRowsChanged();
       if (rows.length) toast("시험일정표 " + rows.length + "행을 읽었습니다 — 4종 세트와 대조합니다" + (ocr ? " · 사진이므로 오타를 확인해 주세요" : ""));
       else toast("시험일정표에서 학년·과목·시행일·교시 행을 찾지 못했습니다 — 표에서 직접 추가하거나 고쳐 주세요");
-    } catch (err) { hideOcrProg("sched"); toast("시험일정표를 읽지 못했습니다: " + err.message); }
+    } catch (err) {
+      hideOcrProg("sched");
+      state.schedule = { fileName: f.name, rows: [], ocr: false, ocrText: "", parseError: err.message, periodInferred: false, periodConfirmed: false, firstPeriod: 1 };
+      renderSchedule(); scheduleRowsChanged();
+      toast("시험일정표를 읽지 못했습니다: " + err.message);
+    }
   }
   function bindScheduleEvents() {
     bindDropzone($("schedDrop"), $("schedInput"), handleScheduleFiles);
     $("schedSampleBtn").addEventListener("click", function () {
       applyExamTarget("2027", "1학기", "기말고사");
-      state.schedule = { fileName: "예시 시험일정(2027학년도 1학기 기말고사)", rows: SCHED_SAMPLE.map(function (r) { return { grade: r.grade, subject: r.subject, date: r.date, period: r.period }; }), ocr: false, ocrText: "" };
+      state.schedule = { fileName: "예시 시험일정(2027학년도 1학기 기말고사)", rows: SCHED_SAMPLE.map(function (r) { return { grade: r.grade, subject: r.subject, date: r.date, period: r.period }; }), ocr: false, ocrText: "", parseError: null, periodInferred: false, periodConfirmed: false, firstPeriod: 1 };
       renderSchedule(); scheduleRowsChanged();
       toast("예시 시험일정 5행을 불러왔습니다 — 검토 기준도 2027학년도 1학기 기말고사로 맞췄습니다");
     });
     $("schedAddRow").addEventListener("click", function () {
-      if (!state.schedule) state.schedule = { fileName: "", rows: [], ocr: false, ocrText: "" };
+      if (!state.schedule) state.schedule = { fileName: "", rows: [], ocr: false, ocrText: "", parseError: null, periodInferred: false, periodConfirmed: false, firstPeriod: 1 };
       state.schedule.rows.push({ grade: "", subject: "", date: "", period: "" });
       renderSchedule(); scheduleRowsChanged();
     });
@@ -717,9 +743,33 @@
       if (!state.schedule) return;
       var text = $("schedOcrText").value;
       var res = A.parseScheduleFromText(text, { year: scheduleCtxYear() });
-      state.schedule.rows = res.rows || []; state.schedule.ocrText = text;
+      state.schedule.rows = res.rows || []; state.schedule.ocrText = text; state.schedule.parseError = null;
+      state.schedule.periodInferred = !!res.periodInferred; state.schedule.periodConfirmed = false; state.schedule.firstPeriod = 1;
       renderSchedule(); scheduleRowsChanged();
       toast("고친 글자로 시험일정표 " + state.schedule.rows.length + "행을 다시 읽었습니다");
+    });
+    /* 교시 머리글이 잘린 사진 — 교시 번호를 한 칸씩 당기거나 밀어 확인 */
+    function shiftSchedulePeriods(delta) {
+      if (!state.schedule) return;
+      var fp = state.schedule.firstPeriod || 1;
+      var nf = Math.max(1, Math.min(8, fp + delta));
+      if (nf === fp) return;
+      state.schedule.firstPeriod = nf;
+      (state.schedule.rows || []).forEach(function (r) {
+        var m = String(r.period || "").match(/^(\d+)교시$/); if (!m) return;
+        var n = Math.max(1, Math.min(9, parseInt(m[1], 10) + delta));
+        r.period = n + "교시";
+      });
+      renderSchedule(); scheduleRowsChanged();
+      toast("교시를 한 칸 " + (delta > 0 ? "밀었습니다" : "당겼습니다") + " — 왼쪽 첫 칸 = " + nf + "교시");
+    }
+    $("schedShiftPrev").addEventListener("click", function () { shiftSchedulePeriods(-1); });
+    $("schedShiftNext").addEventListener("click", function () { shiftSchedulePeriods(1); });
+    $("schedPeriodOk").addEventListener("click", function () {
+      if (!state.schedule) return;
+      state.schedule.periodConfirmed = true;
+      renderSchedule();
+      toast("교시 번호 추정을 확인했습니다");
     });
   }
 

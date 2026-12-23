@@ -1981,19 +1981,37 @@
           for (var di3 = 0; di3 < docs.length; di3++) { if (docs[di3][1].header && docs[di3][1].header.exam) { locs.push(headerLocOf(docs[di3][0], docs[di3][1], "exam")); break; } }
         }
       }
-      /* 학교 시험일정표 대조 — 학년·과목으로 행을 찾아 시행일·교시를 맞춰 봅니다 */
+      /* 학교 시험일정표 대조 — 학년·과목(있으면 학기·고사까지)으로 행을 찾아 시행일·교시를 맞춰 봅니다 */
       var schedNote = "", schedUnk = [];
-      if (schedule && schedule.rows && schedule.rows.length) {
+      var schedRowAny = !!(schedule && schedule.rows && schedule.rows.some(function (r) { return r && (r.grade || r.subject || r.date || r.period); }));
+      var schedZero = !!(schedule && schedule.fileName && !schedRowAny);
+      var schedZeroMsg = schedZero ? "시험일정표 파일이 올라갔지만 일정이 0행이라 시행일·교시 대조가 되지 않았습니다" : "";
+      if (schedZero) {
+        schedUnk.push(schedZeroMsg);
+        locs.push(mkLoc("시험일정표", "", "시험일정표 파일", schedule.fileName + " — 일정 0행"));
+      }
+      if (schedule && schedRowAny) {
         var sg = h.grade || "", ss = h.subject || "";
-        var cands = [];
-        schedule.rows.forEach(function (r, i) { if ((!r.grade || r.grade === sg) && (!r.subject || r.subject === ss)) cands.push({ r: r, i: i }); });
+        var tSem = target && target.semester ? target.semester : "";
+        var tExam = target && target.exam ? target.exam : "";
+        var allGS = [];
+        schedule.rows.forEach(function (r, i) {
+          if (!r || (!r.grade && !r.subject && !r.date && !r.period)) return;
+          if ((!r.grade || r.grade === sg) && (!r.subject || r.subject === ss)) allGS.push({ r: r, i: i });
+        });
+        var cands = allGS.filter(function (c) {
+          if (tSem && c.r.semester && c.r.semester !== tSem) return false;
+          if (tExam && c.r.exam && !examNameEq(c.r.exam, tExam)) return false;
+          return true;
+        });
         var pickC = null;
         if (cands.length) {
           var dateHit = cands.filter(function (c) { return h.date && c.r.date === h.date; });
           pickC = dateHit.length ? dateHit[0] : cands[0];
         }
         if (!pickC) {
-          schedUnk.push("시험일정표에 " + (sg || "?") + " " + (ss || "?") + " 일정이 없습니다");
+          var termTxt = [tSem, tExam].filter(Boolean).join(" ");
+          schedUnk.push("시험일정표에 " + (sg || "?") + " " + (ss || "?") + (allGS.length && termTxt ? " " + termTxt : "") + " 일정이 없습니다");
         } else {
           var pr = pickC.r;
           var dOk = !pr.date || !h.date || pr.date === h.date;
@@ -2008,7 +2026,7 @@
             locs.push(mkLoc("시험일정표", schedule.fileName ? "" : "", "시험일정표 " + (pickC.i + 1) + "행", [pr.grade, pr.subject, pr.date, pr.period].filter(Boolean).join(" | ")));
             if (dateDoc) locs.push(headerLocOf(dateDoc[0], dateDoc[1], "date"));
           } else {
-            schedNote = " · 시험일정표 일치(" + (sg || "?") + " " + (ss || "?") + " " + (pr.date || "") + " " + (pr.period || "") + ")";
+            schedNote = " · 시험일정표 일치(" + (sg || "?") + " " + (ss || "?") + " " + (pr.date || "") + " " + (pr.period || "") + ((pr.semester || pr.exam) ? " · " + [pr.semester, pr.exam].filter(Boolean).join(" ") : "") + ")";
           }
         }
       }
@@ -2059,13 +2077,14 @@
       }
       var val = [h.year ? h.year + "학년도" : "", h.grade, h.semester, h.exam, h.subject, h.subjectCode ? "과목코드 " + h.subjectCode : "", h.date ? h.date + (h.period ? " " + h.period : "") : (h.period || ""), docs.length + "/4종"].filter(Boolean).join(" · ");
       var issues = conflicts.slice(); if (codeBad) issues.push(codeBad);
-      if (issues.length) return mkCheck("e_header", label, "fail", val, issues.join(" · ") + (missing.length ? " · 미업로드: " + missing.join("·") : ""),
-        { short: "4종 세트의 헤더(학년·과목·고사명·날짜·교시·과목코드·배점)를 같게 맞춰 주세요.", tag: issues[0].length > 26 ? issues[0].slice(0, 26) + "…" : issues[0], locations: locs, guide: "4종 세트 헤더·코드 대조에서 " + issues.join(", ") + "입니다. 시험지·문항정보표·채점기준표·답안지의 과목코드(" + (expectCode ? subj + " " + expectCode : "과목코드 규칙") + ")·학년·과목명·고사명·시행일시·교시·배점을 같게 맞춰 주세요.", source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
+      if (issues.length) return mkCheck("e_header", label, "fail", val, issues.join(" · ") + (missing.length ? " · 미업로드: " + missing.join("·") : "") + (schedZero ? " · " + schedZeroMsg : ""),
+        { short: "4종 세트의 헤더(학년·과목·고사명·날짜·교시·과목코드·배점)를 같게 맞춰 주세요.", tag: issues[0].length > 26 ? issues[0].slice(0, 26) + "…" : issues[0], locations: locs, guide: "4종 세트 헤더·코드 대조에서 " + issues.join(", ") + "입니다. 시험지·문항정보표·채점기준표·답안지의 과목코드(" + (expectCode ? subj + " " + expectCode : "과목코드 규칙") + ")·학년·과목명·고사명·시행일시·교시·배점을 같게 맞춰 주세요." + (schedZero ? " " + schedZeroMsg + " — 시험일정표 표를 직접 확인하거나 행을 추가해 주세요." : ""), source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
       var unknowns = [];
       if (missing.length) unknowns.push("미업로드: " + missing.join("·"));
+      if (schedZero) unknowns.push(schedZeroMsg);
       if (pageNote) unknowns.push(pageNote);
-      schedUnk.forEach(function (x) { unknowns.push(x); });
-      if (unknowns.length) return mkCheck("e_header", label, "check", val, unknowns.join(" · ") + schedNote, { short: missing.length ? "4종 세트 중 빠진 문서를 올려 주세요." : (pageNote || unknowns[0]), tag: missing.length ? "4종 중 " + missing.length + "종 누락" : "쪽수 표기 확인 필요", locations: locs, guide: "4종 세트 확인에서 " + unknowns.join(", ") + ". 시험지·문항정보표·채점기준표·답안지 4종을 모두 올리고 각 문서 하단의 쪽수(예: 1/8)를 확인해 주세요.", source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
+      schedUnk.forEach(function (x) { if (unknowns.indexOf(x) < 0) unknowns.push(x); });
+      if (unknowns.length) return mkCheck("e_header", label, "check", val, unknowns.join(" · ") + schedNote, { short: missing.length ? "4종 세트 중 빠진 문서를 올려 주세요." : (schedZero ? "시험일정표를 올렸지만 일정이 0행입니다 — 표에서 직접 확인·추가한 뒤 다시 대조합니다." : (pageNote || unknowns[0])), tag: missing.length ? "4종 중 " + missing.length + "종 누락" : (schedZero ? "시험일정표 0행" : "쪽수 표기 확인 필요"), locations: locs, guide: "4종 세트 확인에서 " + unknowns.join(", ") + ". 시험지·문항정보표·채점기준표·답안지 4종을 모두 올리고 각 문서 하단의 쪽수(예: 1/8)를 확인해 주세요." + (schedZero ? " 시험일정표에서 학년·과목·시행일·교시 행을 직접 추가하거나 표를 고쳐 주세요." : ""), source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
       return mkCheck("e_header", label, "pass", val, "4종 세트의 과목코드·학년·과목명·고사명·시행일시·교시·총점이 모두 일치하고 쪽수 표기(" + pages.join(", ") + ")가 확인됩니다." + schedNote,
         { locations: locs, source: "노션 고사원안 검토 확인사항 · 4종 세트 헤더 대조" });
     }
@@ -2758,6 +2777,14 @@
   }
 
   /* ══════════════ 학교 시험일정표 해석 — 학년·과목·시행일(YYYY-MM-DD)·교시 ══════════════ */
+  function schedNorm(s) {
+    return String(s == null ? "" : s)
+      .replace(/\u00a0/g, " ")
+      .replace(/[（]/g, "(").replace(/[）]/g, ")")
+      .replace(/[／]/g, "/")
+      .replace(/[，]/g, ",")
+      .replace(/[ \t]+/g, " ").trim();
+  }
   function schedSubjectOf(txt) {
     var t = flat(txt || ""); if (!t) return "";
     var best = "", bestL = 0;
@@ -2767,12 +2794,15 @@
     return best;
   }
   function schedDate(s, ctxYear) {
-    var t = String(s == null ? "" : s);
+    var t = schedNorm(String(s == null ? "" : s));
     var m = t.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
     if (m) return m[1] + "-" + pad2(parseInt(m[2], 10)) + "-" + pad2(parseInt(m[3], 10));
     m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
     if (m && isFinite(ctxYear)) return ctxYear + "-" + pad2(parseInt(m[1], 10)) + "-" + pad2(parseInt(m[2], 10));
-    m = t.match(/(?:^|\s)(\d{1,2})\s*[.\/]\s*(\d{1,2})(?=\s|\(|$)/);
+    m = t.match(/(?:^|\s)(\d{1,2})\s*[./]\s*(\d{1,2})(?=\s|\(|$)/);
+    if (m && isFinite(ctxYear)) return ctxYear + "-" + pad2(parseInt(m[1], 10)) + "-" + pad2(parseInt(m[2], 10));
+    /* 슬래시가 7로 읽힌 경우(1071(수) → 10/1(수)) 보정 */
+    m = t.match(/^(\d{1,2})7(\d{1,2})(?=\(|$)/);
     if (m && isFinite(ctxYear)) return ctxYear + "-" + pad2(parseInt(m[1], 10)) + "-" + pad2(parseInt(m[2], 10));
     return "";
   }
@@ -2784,12 +2814,105 @@
     var m = clean(s).match(/([1-3])\s*학년/);
     return m ? m[1] + "학년" : "";
   }
+  /* "1, 2학년" · "1,2학년" · "2,3학년" · "1학년, 2학년" → ["1학년","2학년"] */
+  function schedGradesAll(txt) {
+    var t = flat(schedNorm(txt)); if (!t) return [];
+    var out = [];
+    function push(n) { var g = n + "학년"; if (out.indexOf(g) < 0) out.push(g); }
+    var m = t.match(/([1-3](?:[,.、·\/][1-3])*)\s*학년/);
+    if (m) { m[1].split(/[,.、·\/]/).forEach(function (d) { if (d) push(d); }); return out; }
+    var re = /([1-3])\s*학년/g;
+    while ((m = re.exec(t))) push(m[1]);
+    return out;
+  }
+  function schedIsDot(txt) {
+    var t = schedNorm(txt); if (!t) return true;
+    if (/^[⦁•●◉◦·ㆍ∙⋅.。,，\-–—~_]+$/.test(t)) return true;
+    if (t.length <= 2 && !/[가-힣]/.test(t) && !/[0-9]/.test(t)) return true;
+    return false;
+  }
+  function schedSemester(txt) {
+    var m = flat(schedNorm(txt)).match(/([12])\s*학기/);
+    return m ? m[1] + "학기" : "";
+  }
+  function schedExamType(txt) {
+    var t = flat(schedNorm(txt));
+    if (/중간고사|중간|1차고사/.test(t)) return "중간고사";
+    if (/기말고사|기말|2차고사/.test(t)) return "기말고사";
+    return "";
+  }
+  function schedLevenshtein(a, b) {
+    var m = a.length, n = b.length, prev = [], cur = [], i, j;
+    if (Math.abs(m - n) > 2) return 99;
+    for (j = 0; j <= n; j++) prev[j] = j;
+    for (i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      for (j = 0; j <= n; j++) prev[j] = cur[j];
+    }
+    return prev[n];
+  }
+  function schedFixSubjectText(s) {
+    return String(s == null ? "" : s)
+      .replace(/사희/g, "사회").replace(/과확/g, "과학").replace(/국아/g, "국어")
+      .replace(/영아/g, "영어").replace(/수헉/g, "수학").replace(/역싸/g, "역사");
+  }
+  /* 한 칸 글자 → [{subject, grade}] — "사회(1) 역사(2)" 처럼 학년 표시가 붙은 과목도 나눕니다. */
+  function parseSchedSubjectEntries(cell) {
+    var s = schedNorm(schedFixSubjectText(cell));
+    if (!s || schedIsDot(s)) return [];
+    s = s.replace(/\s*\/\s*/g, " ").replace(/\s+/g, " ");
+    var aliases = [];
+    SUBJ_ALIASES.forEach(function (a) { a.slice(1).forEach(function (x) { var fx = flat(x); if (fx) aliases.push({ k: fx, s: validSubject(a[0]) }); }); });
+    aliases.sort(function (a, b) { return b.k.length - a.k.length; });
+    var re = new RegExp(aliases.map(function (x) { return x.k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|"), "g");
+    var found = [], m, lastEnd = -1;
+    while ((m = re.exec(s))) {
+      if (m.index < lastEnd) continue;
+      var sj = aliasToSubject(m[0]);
+      if (!sj) continue;
+      found.push({ k: m[0], s: sj, start: m.index, end: m.index + m[0].length });
+      lastEnd = m.index + m[0].length;
+    }
+    var entries = [];
+    found.forEach(function (f, i) {
+      var seg = s.slice(f.end, i + 1 < found.length ? found[i + 1].start : s.length);
+      var gm = seg.match(/\(\s*([1-3])\s*\)/) || seg.match(/([1-3])\s*학년/);
+      entries.push({ subject: f.s, grade: gm ? gm[1] + "학년" : "" });
+    });
+    if (!entries.length) {
+      /* 글자 오인식 보정: 낱말을 과목명과 글자 거리 1까지로 맞춰 봅니다 */
+      var names = [];
+      SUBJ_ALIASES.forEach(function (a) { a.slice(1).forEach(function (x) { var fx = flat(x); if (fx) names.push({ k: fx, s: validSubject(a[0]) }); }); });
+      names.sort(function (a, b) { return b.k.length - a.k.length; });
+      s.split(/[\s,\/]+/).filter(Boolean).forEach(function (tok) {
+        var gm = tok.match(/\(\s*([1-3])\s*\)/);
+        var core = tok.replace(/\(\s*[0-9]\s*\)/g, "").replace(/[()]/g, "");
+        var subj = "";
+        for (var i = 0; i < names.length && !subj; i++) {
+          if (core.indexOf(names[i].k) >= 0) subj = names[i].s;
+        }
+        if (!subj && core.length >= 2) {
+          var bd = 99;
+          for (var j = 0; j < names.length; j++) {
+            if (Math.abs(names[j].k.length - core.length) > 1) continue;
+            var dd = schedLevenshtein(core, names[j].k);
+            if (dd < bd) { bd = dd; subj = names[j].s; }
+          }
+          if (bd > 1) subj = "";
+        }
+        if (subj) entries.push({ subject: subj, grade: gm ? gm[1] + "학년" : "" });
+      });
+    }
+    return entries;
+  }
   function dedupeSchedule(rows) {
     var seen = {}, out = [];
     (rows || []).forEach(function (r) {
       if (!r) return;
       r.grade = r.grade || ""; r.subject = r.subject || ""; r.date = r.date || ""; r.period = r.period || "";
-      var k = [r.grade, r.subject, r.date, r.period].join("|");
+      r.semester = r.semester || ""; r.exam = r.exam || "";
+      var k = [r.grade, r.subject, r.date, r.period, r.semester, r.exam].join("|");
       if (!seen[k]) { seen[k] = 1; out.push(r); }
     });
     return out;
@@ -2801,17 +2924,92 @@
     if (!dt && !pd) return null;
     var sj = schedSubjectOf(t);
     if (!sj) return null;
-    return { grade: g, subject: sj, date: dt, period: pd };
+    return { grade: g, subject: sj, date: dt, period: pd, semester: schedSemester(t), exam: schedExamType(t) };
   }
-  /* 2차원 표 → 시험일정 행. 세로형(학년·과목·시행일·교시 열)과 가로형(일자·교시 | 1학년 | 2학년 | 3학년 열) 모두 지원 */
+  function schedPeriodHeaderCols(cells) {
+    var out = [];
+    (cells || []).forEach(function (x, ci) {
+      var t = normLabel(x);
+      var m = t.match(/^(\d{1,2})교시$/);
+      if (m) out.push({ c: ci, n: parseInt(m[1], 10), label: m[1] + "교시" });
+    });
+    return out;
+  }
+  /* 교시 열 격자 표의 본문(행) → 일정 행. 머리글 유무와 상관없이 같은 규칙으로 읽습니다.
+     · 날짜·학년·구분(학기/고사) 칸은 비면 윗줄 값을 이어받습니다(병합 칸)
+     · 오른쪽 교시 칸마다 과목을 읽고, "1, 2학년"은 학년별로 나누며 "사회(1)"은 1학년 사회로 풉니다 */
+  function parseSchedGridBody(rows2D, ctx, cfg) {
+    var y0 = cfg.y0, rows = [], lastDate = "", lastGrades = [], metaLast = {};
+    for (var i = (cfg.headerIdx >= 0 ? cfg.headerIdx + 1 : 0); i < rows2D.length; i++) {
+      var cells = rows2D[i] || [];
+      var joinedAll = clean(cells.join(" "));
+      if (!joinedAll) { if (rows.length) break; else continue; }
+      var phCheck = schedPeriodHeaderCols(cells);
+      if (phCheck.length >= 2) continue;   /* 위쪽 교시 머리글 줄은 건너뜁니다 */
+      var dateTxt = cfg.dateCol >= 0 ? clean(cells[cfg.dateCol] || "") : "";
+      var dt = schedDate(dateTxt, y0);
+      if (dt) lastDate = dt; else if (!dateTxt) dt = lastDate;
+      var periodCells = cfg.periodCols.map(function (pc) { return clean(cells[pc.c] || ""); });
+      var anySubject = periodCells.some(function (t) { return !schedIsDot(t); });
+      if (!dt && !anySubject) continue;
+      var gradeTxt = cfg.gradeCol >= 0 ? clean(cells[cfg.gradeCol] || "") : "";
+      var grades = schedGradesAll(gradeTxt);
+      if (grades.length) lastGrades = grades; else grades = lastGrades.slice();
+      (cfg.metaCols || []).forEach(function (c) {
+        var t = clean(cells[c] || ""); if (!t) return;
+        var sm = schedSemester(t); if (sm) metaLast[c + ":sem"] = sm;
+        var ex = schedExamType(t); if (ex) metaLast[c + ":exam"] = ex;
+      });
+      var semester = "", exam = "";
+      (cfg.metaCols || []).forEach(function (c) {
+        if (!semester && metaLast[c + ":sem"]) semester = metaLast[c + ":sem"];
+        if (!exam && metaLast[c + ":exam"]) exam = metaLast[c + ":exam"];
+      });
+      if (!dt || !anySubject) continue;
+      cfg.periodCols.forEach(function (pc, pi) {
+        var raw = periodCells[pi];
+        if (!raw || schedIsDot(raw)) return;
+        var entries = parseSchedSubjectEntries(raw);
+        if (!entries.length) return;
+        entries.forEach(function (en) {
+          if (en.grade) {
+            if (!grades.length || grades.indexOf(en.grade) >= 0) rows.push({ grade: en.grade, subject: en.subject, date: dt, period: pc.label, semester: semester, exam: exam });
+          } else if (grades.length) {
+            grades.forEach(function (g) { rows.push({ grade: g, subject: en.subject, date: dt, period: pc.label, semester: semester, exam: exam }); });
+          }
+        });
+      });
+    }
+    return rows;
+  }
+  /* 2차원 표 → 시험일정 행. 세로형(학년·과목·시행일·교시 열), 가로형(일자·교시 | 1학년 | 2학년 | 3학년 열),
+     교시 열 격자(구분|학년|일자|1교시…4교시 — 머리글 유무 모두)를 지원합니다. */
   function parseScheduleFromRows2D(rows2D, ctx) {
     ctx = ctx || {};
     rows2D = (rows2D || []).map(function (r) { return Array.isArray(r) ? r.map(function (x) { return String(x == null ? "" : x); }) : [String(r == null ? "" : r)]; });
     var rows = [], y0 = ctx.year ? parseInt(String(ctx.year).replace(/[^0-9]/g, ""), 10) : NaN;
+    var firstPeriod = parseInt(ctx.firstPeriod, 10); if (!isFinite(firstPeriod) || firstPeriod < 1) firstPeriod = 1;
     if (!isFinite(y0)) {
       for (var r0 = 0; r0 < rows2D.length && !isFinite(y0); r0++) {
         for (var c0 = 0; c0 < rows2D[r0].length; c0++) { var my = rows2D[r0][c0].match(/(20\d{2})\s*학년도/); if (my) { y0 = parseInt(my[1], 10); break; } }
       }
+    }
+    /* (A) 머리글에 1교시·2교시… 교시 열이 있는 격자 표 (PDF 세부 일정표·캡처본 머리글 포함) */
+    for (var ph = 0; ph < rows2D.length; ph++) {
+      var phCols = schedPeriodHeaderCols(rows2D[ph]);
+      if (phCols.length < 2) continue;
+      var hrow = rows2D[ph].map(function (x) { return normLabel(x); });
+      var pDate = -1, pGrade = -1;
+      hrow.forEach(function (t, ci) {
+        if (pDate < 0 && /^(일자|시행일|시험일|날짜|일시)$/.test(t)) pDate = ci;
+        if (pGrade < 0 && /^(학년|대상학년|학년대상)$/.test(t)) pGrade = ci;
+      });
+      if (pDate < 0) continue;
+      var pSet = {}; phCols.forEach(function (p) { pSet[p.c] = 1; });
+      var pMeta = [];
+      for (var mc1 = 0; mc1 < pDate; mc1++) if (mc1 !== pGrade && !pSet[mc1]) pMeta.push(mc1);
+      var g1 = parseSchedGridBody(rows2D, ctx, { headerIdx: ph, dateCol: pDate, gradeCol: pGrade, periodCols: phCols, metaCols: pMeta, y0: y0 });
+      if (g1.length) return { rows: dedupeSchedule(g1), headerFound: true, gridMode: true, periodInferred: false, periodHeader: true, year: isFinite(y0) ? String(y0) : "" };
     }
     var headerIdx = -1, cols = null;
     for (var r = 0; r < rows2D.length && headerIdx < 0; r++) {
@@ -2856,14 +3054,56 @@
           var pd2 = schedPeriod(perTxt) || schedPeriod(dateTxt) || schedPeriod(joined);
           if (!dt2 && !pd2) continue;
           if (!gr && !sj2) continue;
-          rows.push({ grade: gr || gTxt, subject: sj2 || sTxt, date: dt2, period: pd2 });
+          rows.push({ grade: gr || gTxt, subject: sj2 || sTxt, date: dt2, period: pd2, semester: schedSemester(joined), exam: schedExamType(joined) });
         }
       }
     }
+    /* (C) 머리글 없는 교시 열 격자 (학교 시험일정표 캡처본 — 위쪽 1교시·2교시 머리글이 잘린 경우)
+           날짜 열과 학년 열을 찾아, 날짜 열 오른쪽 칸부터 1·2·3…교시로 추정합니다. */
     if (!rows.length) {
+      var maxC = 0; rows2D.forEach(function (rr) { if (rr.length > maxC) maxC = rr.length; });
+      var dateColC = -1, dBtn = 0;
+      for (var dc = 0; dc < maxC; dc++) {
+        var dCnt = 0;
+        rows2D.forEach(function (rr) { if (rr[dc] && schedDate(rr[dc], y0)) dCnt++; });
+        if (dCnt > dBtn) { dBtn = dCnt; dateColC = dc; }
+      }
+      if (dateColC >= 0 && dBtn >= 1) {
+        var gradeColC = -1, gBtn = 0;
+        for (var gc2 = dateColC - 1; gc2 >= 0; gc2--) {
+          var gCnt = 0;
+          rows2D.forEach(function (rr) { if (schedGradesAll(rr[gc2] || "").length) gCnt++; });
+          if (gCnt > gBtn) { gBtn = gCnt; gradeColC = gc2; }
+        }
+        if (gradeColC >= 0) {
+          var lastColC = dateColC;
+          rows2D.forEach(function (rr) {
+            for (var cx = rr.length - 1; cx > dateColC; cx--) { if (clean(rr[cx] || "")) { if (cx > lastColC) lastColC = cx; break; } }
+          });
+          var pcolsC = [];
+          for (var pcx = dateColC + 1; pcx <= lastColC; pcx++) pcolsC.push({ c: pcx, label: "" });
+          var labelFound = false;
+          for (var phx = 0; phx < rows2D.length && !labelFound; phx++) {
+            var phc = schedPeriodHeaderCols(rows2D[phx]);
+            if (phc.length >= 2) {
+              pcolsC.forEach(function (p) {
+                for (var k2 = 0; k2 < phc.length; k2++) if (phc[k2].c === p.c) { p.label = phc[k2].label; labelFound = true; }
+              });
+            }
+          }
+          var inferred = !labelFound;
+          pcolsC.forEach(function (p, idx) { if (!p.label) p.label = (firstPeriod + idx) + "교시"; });
+          var metaColsC = [];
+          for (var mcx = 0; mcx < dateColC; mcx++) if (mcx !== gradeColC) metaColsC.push(mcx);
+          if (pcolsC.length) {
+            var g3 = parseSchedGridBody(rows2D, ctx, { headerIdx: -1, dateCol: dateColC, gradeCol: gradeColC, periodCols: pcolsC, metaCols: metaColsC, y0: y0 });
+            if (g3.length) return { rows: dedupeSchedule(g3), headerFound: false, gridMode: true, periodInferred: inferred, periodHeader: !inferred, year: isFinite(y0) ? String(y0) : "" };
+          }
+        }
+      }
       rows2D.forEach(function (cells) { var x = schedRowFromText((cells || []).join(" "), y0); if (x) rows.push(x); });
     }
-    return { rows: dedupeSchedule(rows), headerFound: !!cols, year: isFinite(y0) ? String(y0) : "" };
+    return { rows: dedupeSchedule(rows), headerFound: !!cols, gridMode: false, periodInferred: false, periodHeader: false, year: isFinite(y0) ? String(y0) : "" };
   }
   function parseScheduleFromDoc(doc, ctx) {
     var rows2D = [];
@@ -2892,12 +3132,17 @@
   }
   function parseScheduleFromCsvText(text, ctx) { return parseScheduleFromRows2D(parseCsv2D(text), ctx); }
   function parseScheduleFromText(text, ctx) {
-    var rows2D = String(text == null ? "" : text).split(/\n/).map(function (l) { return [l]; });
+    /* 한 줄 = 한 행, 칸은 " | " 또는 탭으로 나눕니다(OCR 글자 고치기 미리보기와 같은 형식). */
+    var rows2D = String(text == null ? "" : text).split(/\r?\n/).map(function (l) {
+      var t = schedNorm(l).replace(/^\s*\|/, "").replace(/\|\s*$/, "");
+      if (/\s*\|\s*|\t/.test(t)) return t.split(/\s*\|\s*|\t+/).map(function (x) { return x.trim(); });
+      return [t];
+    });
     return parseScheduleFromRows2D(rows2D, ctx);
   }
 
   global.ANALYZER = {
-    parseScheduleFromRows2D: parseScheduleFromRows2D, parseScheduleFromDoc: parseScheduleFromDoc, parseScheduleFromCsvText: parseScheduleFromCsvText, parseScheduleFromText: parseScheduleFromText, parseCsv2D: parseCsv2D, schedDate: schedDate, schedSubjectOf: schedSubjectOf,
+    parseScheduleFromRows2D: parseScheduleFromRows2D, parseScheduleFromDoc: parseScheduleFromDoc, parseScheduleFromCsvText: parseScheduleFromCsvText, parseScheduleFromText: parseScheduleFromText, parseCsv2D: parseCsv2D, schedDate: schedDate, schedSubjectOf: schedSubjectOf, schedGradesAll: schedGradesAll, parseSchedSubjectEntries: parseSchedSubjectEntries,
     classifyDoc: classifyDoc, parsePlan: parsePlan, parseDetail: parseDetail, crossCheck: crossCheck, planGuide: planGuide,
     buildSummaryRows: buildSummaryRows, summaryTableText: summaryTableText, summaryCsv: summaryCsv, summaryRowOf: summaryRowOf,
     parseExamDoc: parseExamDoc, buildExamSet: buildExamSet, examSetResult: examSetResult, examGuide: examGuide, examSetKey: examSetKey,

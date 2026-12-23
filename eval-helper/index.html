@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>주례중 과정부 평가 도우미 — 평가계획 교차검증 · 고사원안 검토 · 성적분석·교과협의록</title>
 <meta name="description" content="주례중학교 2027학년도 교육과정부용 평가계획·수행평가 세부계획 교차검증, 고사원안 4종 세트 검토, 성적분석·교과협의록(.hwpx) 생성 도우미. PC 브라우저 로컬 계산.">
-<link rel="stylesheet" href="app.css?v=20261223d">
+<link rel="stylesheet" href="app.css?v=20261223e">
 </head>
 <body>
 
@@ -257,6 +257,16 @@
           <button class="linkbtn" id="schedClear" type="button">일정 비우기</button>
         </div>
       </div>
+      <div class="sched-warn" id="schedZeroWarn" hidden role="alert"></div>
+      <div class="sched-notice" id="schedPeriodNotice" hidden role="note">
+        <span class="sched-notice-txt">위쪽 교시 머리글이 보이지 않아 왼쪽 칸부터 1·2·3·4교시로 추정했습니다 — 칸의 교시 번호를 확인해 주세요</span>
+        <span class="sched-shift">
+          <button class="linkbtn" id="schedShiftPrev" type="button">◀ 한 칸 당기기</button>
+          <b id="schedFirstPeriodLabel">왼쪽 첫 칸 = 1교시</b>
+          <button class="linkbtn" id="schedShiftNext" type="button">한 칸 밀기 ▶</button>
+          <button class="btn btn--copy" id="schedPeriodOk" type="button">교시 확인</button>
+        </span>
+      </div>
       <div class="sched-ocr" id="schedOcrBox" hidden>
         <div class="ocr-banner" role="note">사진에서 읽은 내용입니다 — 오타가 있을 수 있으니 확인해 주세요</div>
         <label class="sched-ocr-lab" for="schedOcrText">읽은 글자 — 한 줄이 한 행, 칸은 | 로 구분 (고친 뒤 다시 읽기)</label>
@@ -411,16 +421,16 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="sample-data.js?v=20261223d"></script>
-<script src="vendor/jszip.min.js?v=20261223d"></script>
-<script src="vendor/xlsx.full.min.js?v=20261223d"></script>
-<script src="engine.js?v=20261223d"></script>
-<script src="hwpx-tpl.js?v=20261223d"></script>
-<script src="hwpx-extract.js?v=20261223d"></script>
-<script src="analyzer.js?v=20261223d"></script>
-<script src="hwpx-base.js?v=20261223d"></script>
-<script src="hwpx-doc.js?v=20261223d"></script>
-<script src="doc-reader.js?v=20261223d"></script>
-<script src="app.js?v=20261223d"></script>
+<script src="sample-data.js?v=20261223e"></script>
+<script src="vendor/jszip.min.js?v=20261223e"></script>
+<script src="vendor/xlsx.full.min.js?v=20261223e"></script>
+<script src="engine.js?v=20261223e"></script>
+<script src="hwpx-tpl.js?v=20261223e"></script>
+<script src="hwpx-extract.js?v=20261223e"></script>
+<script src="analyzer.js?v=20261223e"></script>
+<script src="hwpx-base.js?v=20261223e"></script>
+<script src="hwpx-doc.js?v=20261223e"></script>
+<script src="doc-reader.js?v=20261223e"></script>
+<script src="app.js?v=20261223e"></script>
 </body>
 </html>
