@@ -23,9 +23,16 @@
   function parseNumList(s) { return splitList(s).map(function (x) { var v = parseFloat(x); return isFinite(v) ? v : null; }).filter(function (v) { return v != null; }); }
   function range1(n) { var a = []; for (var i = 1; i <= n; i++) a.push(i); return a; }
 
+  /* 검토 기준 학년도 — 2014학년도부터 올해+1학년도까지 고를 수 있고, 기본값은 올해입니다. */
+  var NOW_YEAR = new Date().getFullYear();
+  var YEAR_MIN = 2014;
+  var YEAR_MAX = Math.max(2027, NOW_YEAR + 1);
+  var QUICK_YEARS = [];
+  for (var qy = NOW_YEAR - 2; qy <= NOW_YEAR + 1; qy++) { if (qy >= YEAR_MIN && qy <= YEAR_MAX) QUICK_YEARS.push(String(qy)); }
+
   var state = {
     tab: "plan",
-    target: { year: "2027", semester: "1학기" },
+    target: { year: String(NOW_YEAR), semester: "1학기" },
     planFiles: [], planSeq: 0,
     pairs: [], planSel: null,
     examDocs: [], examSets: [], examSeq: 0, examSel: null,
@@ -210,6 +217,7 @@
   }
   function crossMini(r) {
     var map = {}; r.checks.forEach(function (c) { map[c.id] = c; });
+    if (!r.detail) return '<span class="mini wait" title="수행평가 세부계획 .hwpx를 올리면 성취기준·단계·배점을 자동으로 대조합니다">세부계획 파일 대기</span>';
     var parts = [];
     ["codes", "steps", "points"].forEach(function (id) {
       var c = map[id];
@@ -339,33 +347,59 @@
   }
 
   /* ── 검토 기준(학년도·학기) ── */
-  function setTarget(year, sem) {
-    state.target.year = year; state.target.semester = sem;
+  function allYears() { var a = []; for (var y = YEAR_MAX; y >= YEAR_MIN; y--) a.push(String(y)); return a; }
+  function buildYearControls() {
+    $("segTargetYear").innerHTML = QUICK_YEARS.map(function (y) {
+      return '<button type="button" data-v="' + y + '">' + y + '학년도</button>';
+    }).join("");
+    var years = allYears();
+    $("targetYearAll").innerHTML = years.map(function (y) {
+      return '<option value="' + y + '">' + y + '학년도</option>';
+    }).join("");
+    $("targetYearAll").setAttribute("aria-label", "전체 학년도 선택 (" + YEAR_MIN + "~" + YEAR_MAX + ")");
+    $("pmYear").innerHTML = '<option value="">표기 없음</option>' + years.map(function (y) {
+      return '<option value="' + y + '">' + y + '학년도</option>';
+    }).join("");
+  }
+  function syncTargetUI() {
+    var year = state.target.year, sem = state.target.semester;
     ["segTargetYear", "segTargetSem"].forEach(function (id) {
       $(id).querySelectorAll("button").forEach(function (x) {
         var on = (id === "segTargetYear" ? x.dataset.v === year : x.dataset.v === sem);
         x.classList.toggle("is-on", on); x.classList.toggle("acc", on);
+        x.setAttribute("aria-pressed", on ? "true" : "false");
       });
     });
+    var sel = $("targetYearAll"); if (sel.value !== year) sel.value = year;
     $("targetNote").textContent = "기준: " + targetLabel();
   }
+  function setTarget(year, sem) {
+    state.target.year = String(year); state.target.semester = sem;
+    syncTargetUI();
+  }
   function bindTarget() {
-    function segBind(id, key, suffix) {
-      $(id).addEventListener("click", function (e) {
-        var b = e.target.closest("button"); if (!b) return;
-        state.target[key] = b.dataset.v;
-        $(id).querySelectorAll("button").forEach(function (x) { var on = x === b; x.classList.toggle("is-on", on); x.classList.toggle("acc", on); });
-        $("targetNote").textContent = "기준: " + targetLabel();
-        state.pairs.forEach(recomputeOne);
-        renderPlanAll(false);
-        if (state.pairs.length) {
-          var c = countByStatus(state.pairs);
-          toast("검토 기준 " + targetLabel() + " 적용 — 주의 " + c.fail + " · 확인 필요 " + c.check);
-        }
-      });
+    function applyTarget(year, sem) {
+      if (year != null) state.target.year = String(year);
+      if (sem != null) state.target.semester = sem;
+      syncTargetUI();
+      state.pairs.forEach(recomputeOne);
+      renderPlanAll(false);
+      if (state.pairs.length) {
+        var c = countByStatus(state.pairs);
+        toast("검토 기준 " + targetLabel() + " 적용 — 주의 " + c.fail + " · 확인 필요 " + c.check);
+      }
     }
-    segBind("segTargetYear", "year");
-    segBind("segTargetSem", "semester");
+    $("segTargetYear").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      applyTarget(b.dataset.v, null);
+    });
+    $("targetYearAll").addEventListener("change", function () {
+      if (this.value) applyTarget(this.value, null);
+    });
+    $("segTargetSem").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      applyTarget(null, b.dataset.v);
+    });
   }
 
   /* ── 평가계획 직접 확인·수정 ── */
@@ -1124,6 +1158,8 @@
   ];
 
   initPlanSubjectSelect();
+  buildYearControls();
+  setTarget(String(NOW_YEAR), "1학기");
   bindTarget();
   bindPlanEvents();
   bindExamEvents();

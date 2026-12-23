@@ -354,6 +354,10 @@ textarea:focus{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px r
 .field--inline{margin-bottom:0;display:flex;align-items:center;gap:8px;min-width:0}
 .field--inline > label{margin-bottom:0;white-space:nowrap}
 .target-note{font-size:15px;font-weight:800;color:var(--accent-d);background:var(--accent-soft);border-radius:999px;padding:4px 12px;white-space:nowrap}
+.seg--years{flex-wrap:wrap;max-width:100%}
+.field--year{flex-wrap:wrap;gap:6px 8px}
+.field--year .year-all{flex:0 0 auto;width:auto}
+.field--year .year-all select{width:auto;min-width:128px;font-size:16.5px;font-weight:800;color:var(--ink)}
 
 .matrix--cross .mrow--cross{grid-template-columns:minmax(0,1.05fr) auto minmax(0,1.25fr) minmax(0,1.35fr) 106px 34px;row-gap:4px}
 .mc-subj b{display:block;font-size:17px;font-weight:800;color:var(--ink);line-height:1.25}
@@ -367,6 +371,7 @@ textarea:focus{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px r
 .mini.ok{background:var(--green-soft);color:var(--green)}
 .mini.bad{background:var(--red-soft);color:var(--red)}
 .mini.warn{background:var(--amber-soft);color:var(--amber)}
+.mini.wait{background:var(--accent-soft);color:var(--accent-d)}
 .mrow--cross .mc-sum{display:block;grid-column:1 / -1;font-size:14.5px;font-weight:600;color:var(--muted);line-height:1.35}
 
 .mrow--exam{grid-template-columns:minmax(0,1.45fr) auto minmax(0,1.55fr) 106px 34px}

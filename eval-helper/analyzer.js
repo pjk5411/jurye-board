@@ -679,6 +679,12 @@
       value: value || "", detail: detail || "", short: opt.short || "", guide: opt.guide || "", tag: opt.tag || "", source: opt.source || ""
     };
   }
+  /* 요약 줄에 같은 사유 태그가 여러 번 이어 붙지 않도록 순서를 유지한 채 중복을 제거합니다. */
+  function summaryTags(list) {
+    var seen = {}, out = [];
+    list.forEach(function (c) { var t = c.tag || c.label; if (t && !seen[t]) { seen[t] = 1; out.push(t); } });
+    return out.join(" · ");
+  }
   var SUBJECT_RULE_NAME = { "과학": "실험 관련 수행평가", "국어": "한 학기 한 권 읽기", "영어": "영어듣기능력평가" };
   function areaExperiment(area, proj) {
     if (/실험|실습/.test(area.name || "")) return "영역명";
@@ -1015,7 +1021,7 @@
     var unknown = checks.filter(function (c) { return c.status === "check"; });
     var passed = checks.filter(function (c) { return c.ok; }).length;
     var status = failed.length ? "fail" : unknown.length ? "check" : "pass";
-    var summary = status === "pass" ? checks.length + "항목 모두 통과" : (failed.concat(unknown)).map(function (c) { return c.tag || c.label; }).join(" · ");
+    var summary = status === "pass" ? checks.length + "항목 모두 통과" : summaryTags(failed.concat(unknown));
     var key = (grade || "?") + "|" + (subject || "?") + "|" + (semester || "?");
     return {
       key: key, type: "plan", year: year, grade: grade, subject: subject, semester: semester,
@@ -1411,6 +1417,18 @@
     var dup = order.filter(function (v, i, a) { return a.indexOf(v) !== i; });
     return { choices: choices, rest: clean(s.slice(0, idx[0].p)).replace(/\n/g, " "), order: order, dup: dup };
   }
+  /* 배점 표기 읽기 — "[총11점]", "[4점, 각2점]", "(4점)"처럼 쉼표·각점 표기가 붙어도 첫 숫자를 문항 배점으로 읽는다. */
+  function pointFromText(s) {
+    var t = String(s || "");
+    var m = t.match(/\[\s*(?:총\s*)?(\d{1,3})\s*점(?:\s*[,，·/]\s*[^\]]*)?\]/) || t.match(/\(\s*(?:총\s*)?(\d{1,3})\s*점(?:\s*[,，·/]\s*[^)]*)?\)/);
+    return m ? parseFloat(m[1]) : NaN;
+  }
+  function stripPointNotation(s) {
+    return clean(String(s || "")
+      .replace(/\[\s*(?:총\s*)?\d{1,3}\s*점(?:\s*[,，·/]\s*[^\]]*)?\]/g, " ")
+      .replace(/\(\s*(?:총\s*)?\d{1,3}\s*점(?:\s*[,，·/]\s*[^)]*)?\)/g, " ")
+      .replace(/\s+/g, " "));
+  }
   function parsePaper(doc) {
     var lines = [];
     (doc.blocks || []).forEach(function (b) { if (b.type === "p") b.text.split("\n").forEach(function (l) { if (clean(l)) lines.push(l); }); });
@@ -1422,19 +1440,28 @@
     lines.forEach(function (raw) {
       var ln = clean(raw);
       if (!ln || stopped) return;
-      // [서답형 N] ... (N점)
+      // [서답형 N] ... (N점) — "[총11점]", "[4점, 각2점]" 모두
       var m = ln.match(/^\[\s*서답형\s*(\d+)\s*\]\s*(.*)$/);
       if (m) {
-        var pnt = (m[2].match(/\[\s*(?:총\s*)?(\d{1,3})\s*점\s*\]|\(\s*(?:총\s*)?(\d{1,3})\s*점\s*\)|\/\s*총?\s*(\d{1,3})\s*점/) || []);
-        var pts = pnt[1] ? parseFloat(pnt[1]) : pnt[2] ? parseFloat(pnt[2]) : pnt[3] ? parseFloat(pnt[3]) : NaN;
-        cur = { no: parseInt(m[1], 10), kind: "essay", stem: clean(m[2].replace(/\[\s*(?:총\s*)?\d+\s*점\s*\]\s*$/, "")), points: pts, subs: [], choices: [], hasMaterial: matBuf.length > 0 || /그림|표|대화|다음|다음은|제시|아래/.test(m[2]), material: matBuf.join(" ") };
+        var pts = pointFromText(m[2]);
+        if (!isFinite(pts)) { var pr = m[2].match(/\/\s*총?\s*(\d{1,3})\s*점/); if (pr) pts = parseFloat(pr[1]); }
+        cur = { no: parseInt(m[1], 10), kind: "essay", stem: stripPointNotation(m[2]), points: pts, subs: [], choices: [], hasMaterial: matBuf.length > 0 || /그림|표|대화|다음|다음은|제시|아래/.test(m[2]), material: matBuf.join(" ") };
         qs.push(cur); matBuf = []; return;
       }
-      // 소문항 1-1. ... [4점]
+      // 소문항 1-1. ... [4점] · [4점, 각2점]
       var ms = ln.match(/^(\d{1,2})\s*-\s*(\d{1,2})\s*[.)]\s*(.*)$/);
       if (ms && cur && cur.kind === "essay") {
-        var sp = ms[3].match(/\[\s*(\d{1,3})\s*점\s*\]/);
-        cur.subs.push({ label: ms[1] + "-" + ms[2], no: parseInt(ms[1], 10) * 100 + parseInt(ms[2], 10), stem: clean(ms[3].replace(/\[\s*\d{1,3}\s*점\s*\]/, "")), points: sp ? parseFloat(sp[1]) : NaN });
+        var sp = pointFromText(ms[3]);
+        cur.subs.push({ label: ms[1] + "-" + ms[2], no: parseInt(ms[1], 10) * 100 + parseInt(ms[2], 10), stem: stripPointNotation(ms[3]), points: sp });
+        return;
+      }
+      // 배점만 따로 적힌 줄(예: "11-1. …서술하시오." 다음 줄 "[4점]") — 바로 앞 소문항(또는 문항) 배점으로 붙인다
+      if (cur && cur.kind === "essay" && /^[\[(]\s*(?:총\s*)?\d{1,3}\s*점(?:\s*[,，·/]\s*[^\])]*)?[\])]$/.test(ln)) {
+        var lp = pointFromText(ln);
+        if (isFinite(lp)) {
+          if (cur.subs.length) { var lastSub = cur.subs[cur.subs.length - 1]; if (!isFinite(lastSub.points)) lastSub.points = lp; }
+          else if (!isFinite(cur.points)) cur.points = lp;
+        }
         return;
       }
       // 문항 N. ...
@@ -1443,9 +1470,8 @@
         var body = mq[2];
         // 선택지가 같은 줄에 있을 수 있음
         var sc = splitChoices(body);
-        var ptm = sc.rest.match(/\[\s*(\d{1,3})\s*점\s*\]|\(\s*(\d{1,3})\s*점\s*\)/);
-        var pts2 = ptm ? parseFloat(ptm[1] || ptm[2]) : NaN;
-        var stemTxt = clean(sc.rest.replace(/\[\s*\d{1,3}\s*점\s*\]|\(\s*\d{1,3}\s*점\s*\)/g, ""));
+        var pts2 = pointFromText(sc.rest);
+        var stemTxt = stripPointNotation(sc.rest);
         var kind = sc.choices.length >= 2 ? "choice" : (/(하시오|쓰시오|구하시오|서술하시오|고르시오|적으시오|나타내시오|설명하시오)\s*\.?\s*$/.test(stemTxt) ? "essay" : "choice");
         cur = { no: parseInt(mq[1], 10), kind: kind, stem: stemTxt, points: pts2, subs: [], choices: sc.choices, choiceOrder: sc.order, choiceDup: sc.dup, hasMaterial: matBuf.length > 0, material: matBuf.join(" ") };
         if (isNaN(pts2)) { var pn = body.match(/(\d{1,3})\s*점/); if (pn) cur.points = parseFloat(pn[1]); }
@@ -1470,15 +1496,26 @@
         // 선택지 다음에 나오는 줄은 다음 문항의 자료일 수 있음
       }
     });
-    // [총16점]/[16점]/(16점) 보정: 문항 배점과 소문항 합을 맞춰 본다
+    // 소문항 배점 합과 문항 머리 표기를 맞춰 본다 — 소문항 전부에 배점이 있으면 그 합을 문항 배점으로 삼고,
+    // 머리 표기와 다르면 pointIssues에 남긴다(예: 서답형8 총14점 ↔ 소문항 4+6=10점).
+    var pointIssues = [];
     qs.forEach(function (q) {
       if (q.kind === "essay") {
         var s = 0, n = 0;
         q.subs.forEach(function (sub) { if (isFinite(sub.points)) { s += sub.points; n++; } });
         if (n) {
           q.subTotal = s;
-          if (!isFinite(q.points)) q.points = s;
-          else if (Math.abs(q.points - s) > 0.01) q.subSum = s;
+          if (n === q.subs.length) {
+            if (!isFinite(q.points)) q.points = s;
+            else if (Math.abs(q.points - s) > 0.01) {
+              q.pointsDeclared = q.points;
+              q.subSum = s;
+              q.points = s;
+              pointIssues.push("서답형" + q.no + " 문항 배점 표기 " + trimNum(q.pointsDeclared) + "점 ≠ 소문항 배점 합 " + trimNum(s) + "점(" + q.subs.map(function (x) { return trimNum(x.points); }).join("+") + ")");
+            }
+          } else if (isFinite(q.points) && Math.abs(q.points - s) > 0.01) {
+            q.subSum = s; q.subPartial = true;
+          }
         }
       }
       total += isFinite(q.points) ? q.points : 0;
@@ -1487,7 +1524,7 @@
     // 굵게 표시 문장 수집
     var boldTotals = [];
     paras.forEach(function (p) { if (p.boldText && clean(p.boldText)) boldTotals.push(clean(p.boldText)); });
-    return { questions: qs, totalPoints: total, boldTexts: boldTotals };
+    return { questions: qs, totalPoints: total, boldTexts: boldTotals, pointIssues: pointIssues };
   }
 
   /* 채점기준표 읽기 — 세로 병합(문항번호·총점 칸) + [대문항 총점 | 소문항 배점] 2단 배점 열 지원 */
@@ -1640,7 +1677,7 @@
       parsed.specItems = sp.items; parsed.specTables = sp.tables; parsed.specTotalRow = sp.totalRowPts; parsed.ratioSum = sp.ratioSum; parsed.ratioCnt = sp.ratioCnt;
     } else if (kind === "paper") {
       var pp = parsePaper(doc);
-      parsed.questions = pp.questions; parsed.paperTotal = pp.totalPoints; parsed.boldTexts = pp.boldTexts;
+      parsed.questions = pp.questions; parsed.paperTotal = pp.totalPoints; parsed.boldTexts = pp.boldTexts; parsed.pointIssues = pp.pointIssues || [];
     } else if (kind === "rubric") {
       var rb = parseRubricDoc(doc);
       parsed.essayItems = rb.essayItems; parsed.choiceItems = rb.choiceItems; parsed.partMissing = rb.partMissing;
@@ -1795,6 +1832,7 @@
       if (isFinite(specTotal)) totals.push(["문항정보표", specTotal]);
       if (spec && isFinite(sum) && isFinite(specTotal) && Math.abs(sum - specTotal) > 0.01) conflicts.push("문항정보표 배점 합 " + trimNum(sum) + " ≠ 합계 칸 " + trimNum(specTotal));
       if (paper && paper.header && isFinite(paper.header.declaredTotal) && isFinite(paper.paperTotal) && Math.abs(paper.header.declaredTotal - paper.paperTotal) > 0.01) conflicts.push("시험지 표기 총점 " + paper.header.declaredTotal + " ≠ 문항 배점 합 " + trimNum(paper.paperTotal));
+      (paper && paper.pointIssues ? paper.pointIssues : []).forEach(function (x) { conflicts.push(x); });
       var rubTotal = NaN;
       if (rubric) {
         rubTotal = (rubric.essayItems || []).reduce(function (a, x) { return a + x.pts; }, 0) + (rubric.choiceItems || []).reduce(function (a, x) { return a + x.pts; }, 0);
@@ -1998,6 +2036,10 @@
               subN++;
               subTotal += q.subs.length;
               for (var k2 = 1; k2 <= Math.max.apply(null, sl) % 100; k2++) if (sl.indexOf(q.no * 100 + k2) < 0) issues.push(q.no + "번 소문항 " + q.no + "-" + k2 + " 누락");
+              var subLabels = q.subs.map(function (s) { return s.label; });
+              var dupSub = subLabels.filter(function (v, i4, a) { return a.indexOf(v) !== i4; });
+              if (dupSub.length) issues.push(q.no + "번 소문항 번호 중복: " + uniq(dupSub).join(", "));
+              q.subs.forEach(function (s5) { if (String(s5.label).split("-")[0] !== String(q.no)) issues.push(q.no + "번 소문항 번호 " + s5.label + " — 대문항 번호와 불일치"); });
             }
           }
         });
@@ -2018,16 +2060,46 @@
           if (rq.join(",") !== pn.join(",")) issues.push("채점기준표 문항번호(" + rq.join(",") + ") ↔ 시험지 문항번호(" + pn.join(",") + ") 불일치");
         }
       }
-      // 답안지 소문항 번호 ↔ 시험지 소문항
+      // 답안지 ↔ 시험지 — 대문항 번호를 먼저 대조하고, 서답형 답안지의 묶음 표기는 메모로만 알린다
       if (answer && paper) {
-        var expLabels = [], ansLabels = [];
-        paper.questions.forEach(function (q) {
-          if (q.kind === "essay" && q.subs && q.subs.length) q.subs.forEach(function (s) { expLabels.push(s.label); });
-          else if (q.kind === "essay") expLabels.push(String(q.no));
-        });
-        (answer.subs || []).forEach(function (s) { ansLabels.push(s.label); });
-        if (expLabels.length && ansLabels.length && expLabels.join(",") !== ansLabels.join(",")) {
-          issues.push("답안지 소문항 번호(" + ansLabels.join(",") + ") ↔ 시험지 소문항 번호(" + expLabels.join(",") + ") 불일치");
+        var ansSubs = (answer.subs || []);
+        var ansMajorNos = uniq((answer.majors || []).map(function (m) { return m.no; }).concat(ansSubs.map(function (s) { return s.q; })).filter(function (n) { return n > 0; }));
+        var pEssayNos = paper.questions.filter(function (q) { return q.kind === "essay"; }).map(function (q) { return q.no; });
+        if (ansMajorNos.length && pnos.length) {
+          var ansMiss = pEssayNos.filter(function (n) { return ansMajorNos.indexOf(n) < 0; });
+          var ansExtra = ansMajorNos.filter(function (n) { return pnos.indexOf(n) < 0; });
+          if (ansMiss.length || ansExtra.length) {
+            issues.push("답안지 문항번호 ↔ 시험지 문항번호 불일치" + (ansMiss.length ? " — 답안지에 " + ansMiss.join("·") + "번 없음" : "") + (ansExtra.length ? " — 시험지에 없는 " + ansExtra.join("·") + "번" : ""));
+          }
+        }
+        var ansSubsPaper = {}, ansBad = 0;
+        paper.questions.forEach(function (q) { if (q.kind === "essay") ansSubsPaper[q.no] = q.subs || []; });
+        var ansGrouped = [];
+        var ansBadLabels = ansSubs.filter(function (s) { return !/^(\d{1,2})-(\d{1,2})$/.test(String(s.label || "")); });
+        ansBad = ansBadLabels.length;
+        var ansDup = ansSubs.filter(function (s, i6, a) { return s.label && a.findIndex(function (x) { return x.label === s.label; }) !== i6; });
+        var ansCorrupt = ansBad || ansDup.length;
+        if (!ansCorrupt) {
+          ansSubs.forEach(function (s) {
+            var mm = String(s.label || "").match(/^(\d{1,2})-(\d{1,2})$/);
+            var qn = parseInt(mm[1], 10), sn = parseInt(mm[2], 10);
+            var exp = ansSubsPaper[qn];
+            if (!exp) { issues.push("답안지 소문항 " + s.label + " — 시험지에 " + qn + "번이 없음"); return; }
+            if (exp.length) {
+              var maxSn = Math.max.apply(null, exp.map(function (x) { return parseInt(String(x.label).split("-")[1], 10) || 0; }));
+              if (sn > maxSn) issues.push("답안지 소문항 " + s.label + " — 시험지 " + qn + "번 소문항은 " + qn + "-1~" + qn + "-" + maxSn);
+            } else if (sn > 1) {
+              issues.push("답안지 소문항 " + s.label + " — 시험지 " + qn + "번은 소문항 없음");
+            }
+          });
+          Object.keys(ansSubsPaper).forEach(function (k) {
+            var exp2 = ansSubsPaper[k];
+            var cnt = ansSubs.filter(function (s) { return s.q === Number(k); }).length;
+            if (exp2.length > 1 && cnt > 0 && cnt < exp2.length) ansGrouped.push(k + "번(답안지 " + cnt + "칸 ↔ 시험지 소문항 " + exp2.length + "개)");
+          });
+          if (ansGrouped.length) notes.push("답안지가 소문항을 묶어 표기: " + ansGrouped.join(" · "));
+        } else {
+          unknown.push("답안지 소문항 번호 판독 불안정(답안지 " + ansSubs.length + "칸 ↔ 시험지 소문항 " + subTotal + "개) — 답안지 표 구조를 직접 확인해 주세요");
         }
         var blankUn = (answer.answerBlanks || []).filter(function (n) { return pnos.indexOf(n) < 0; });
         if (blankUn.length) notes.push("답안지 빈 문항 칸 " + blankUn.join("·") + " (시험지에 없음)");
@@ -2035,9 +2107,10 @@
       var val = "문항 " + (items.length ? items[0].no + "~" + items[items.length - 1].no : (paper ? (pnos.length ? Math.min.apply(null, pnos) + "~" + Math.max.apply(null, pnos) + "(" + pnos.length + "문항)" : "?") : "?")) + " · 선택형 보기 " + choiceN + "문항 · 서답형 " + essayN + "문항(소문항 " + subTotal + "개)";
       if (issues.length) return mkCheck("e_num", label, "fail", val, issues.join(" · ") + (notes.length ? " · " + notes.join(" · ") : ""),
         { short: "문항·보기 번호의 순서·누락·중복을 고쳐 주세요.", tag: issues[0], guide: "문항·보기 번호 점검에서 " + issues.join(", ") + "입니다. 문항 번호는 1번부터 빠짐없이, 선택형 보기는 ①~⑤ 순서대로 누락·중복 없이 배열해 주세요.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
-      if (unknown.length) return mkCheck("e_num", label, "check", val, unknown.join(" · "),
+      if (unknown.length) return mkCheck("e_num", label, "check", val, unknown.join(" · ") + (notes.length ? " · " + notes.join(" · ") : ""),
         { short: "문항·보기 번호를 직접 확인해 주세요.", tag: "번호 확인 필요", guide: "확인하지 못한 항목: " + unknown.join(", "), source: "노션 고사원안 검토 확인사항" });
-      return mkCheck("e_num", label, "pass", val, "문항 번호가 1번부터 연번이고 선택형 보기는 ①~⑤ 순서대로 누락·중복 없이 배열되었습니다." + (notes.length ? " " + notes.join(" · ") : ""),
+      var numTail = (choiceN === 0 && essayN > 0 ? " 선택형 문항이 없어 보기 번호(①~⑤) 규칙은 적용하지 않습니다(서답형 전용)." : "") + (notes.length ? " " + notes.join(" · ") : "");
+      return mkCheck("e_num", label, "pass", val, "문항 번호가 1번부터 연번이고" + (choiceN ? " 선택형 보기는 ①~⑤ 순서대로 누락·중복 없이 배열되었습니다." : " 서답형 소문항 번호도 빠짐없이 연번입니다.") + numTail,
         { source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
     }
 
@@ -2049,14 +2122,25 @@
       var qs = paper.questions;
       if (!qs.length) return mkCheck("e_wording", label, "check", "문항을 찾지 못함", "시험지에서 문항(발문·보기)을 찾지 못했습니다.",
         { short: "시험지 형식을 직접 확인해 주세요.", tag: "발문 확인 필요", guide: "시험지에서 문항을 찾지 못했습니다. 문항 번호('1.', '[서답형1]') 형식을 확인해 주세요.", source: "노션 고사원안 검토 확인사항" });
-      var errors = [], warns = [], stats = { neg: 0, negBold: 0, ending: 0, nextJung: 0, sameHead: 0, lenOrder: 0, choiceN: 0 };
+      var errors = [], warns = [], stats = { neg: 0, negBold: 0, ending: 0, nextJung: 0, sameHead: 0, lenOrder: 0, choiceN: 0, ox: 0 };
       var negRe = /(옳지\s*않은|옳지\s*못한|않은\s*(것|학생|설명|경우|사례|내용|것은)|아닌\s*(것|학생|설명|경우|사례|내용)|틀린\s*(것|학생|설명|경우|사례|내용)|없는\s*(것|학생|설명|경우|사례|내용)|잘못된\s*(것|설명|경우|사례)|못한\s*(것|학생)|아니다)/;
+      /* O/X 표시형 서답형(예: "옳은 것은 ○, 틀린 것은 X로 표시하시오.")은 소문항이 발문이 아니라 진술문이라
+         발문 끝맺음·부정형 질문 비율 규칙을 적용하지 않는다. */
+      function isOxInstruction(s) {
+        var t = flat(s);
+        if (!t) return false;
+        var mark = /(?:표시|기입|기록|기재|체크|쓰시오|쓰라|작성|하여라|하시오)/.test(t) && /(?:○|◯|O|○|×|X)\s*(?:로|를|으로|에는|에|은|는|이)?\s*(?:표시|기입|기록|기재|체크|쓰시오|쓰라|작성|하여라|하시오)/i.test(t);
+        var pair = /(?:옳은|바른|맞는|옳으면|맞으면)\s*(?:것|설명|진술|문장|보기|내용|경우)?[^.]{0,12}(?:○|◯|O)/i.test(t) || /(?:틀린|옳지\s*않은|그른|잘못된|틀리면|옳지\s*않으면)\s*(?:것|설명|진술|문장|보기|내용|경우)?[^.]{0,12}(?:×|X)/i.test(t);
+        return mark && pair;
+      }
       var boldAll = (paper.boldTexts || []).join(" ");
       qs.forEach(function (q) {
         var stem = q.stem || "";
-        // 부정형 (서답형은 소문항 발문까지 합쳐서 판단)
+        var oxInstr = q.kind === "essay" && isOxInstruction(stem);
+        if (oxInstr) stats.ox++;
+        // 부정형 (서답형은 소문항 발문까지 합쳐서 판단 — O/X 표시형 진술문은 제외)
         var stemAll = stem + (q.kind === "essay" && q.subs && q.subs.length ? " " + q.subs.map(function (sb) { return sb.stem || ""; }).join(" ") : "");
-        var neg = negRe.test(stemAll);
+        var neg = !oxInstr && negRe.test(stemAll);
         if (neg) { stats.neg++; var nw = stemAll.match(negRe); if (nw && boldAll && nw.some(function (w) { return stemAll.indexOf(w) >= 0 && boldAll.indexOf(w) >= 0; })) stats.negBold++; }
         // 발문 끝맺음
         if (q.kind === "choice") {
@@ -2068,12 +2152,14 @@
           subs.forEach(function (sb) {
             var s = clean(sb.stem || "").replace(/\s*\([^()]*\)\s*$/, "").trim();
             if (!s) return;
+            // O/X 표시형 소문항 중 발문(~시오)이 아닌 진술문은 발문 끝맺음 점검에서 제외
+            if (oxInstr && !/시오\s*\.?\s*$/.test(s)) return;
             if (/고르시오\s*\.?\s*$/.test(s)) {
               // <보기>에서 고르시오 금지 — <보기> 없이 단답형으로 '고르시오'를 쓰는 것은 허용
               if (/보기/.test(stemAll) || /보기/.test(s)) { errors.push((sb.label || q.no) + "번 서답형에 '<보기>에서 고르시오' 어미 사용(보기 제시 후 서술형으로 출제)"); stats.ending++; }
             }
             else if (/[?？]\s*$/.test(s)) { errors.push((sb.label || q.no) + "번 서답형 발문이 의문형으로 끝남(~하시오./~구하시오.)"); stats.ending++; }
-            else if (!/(하시오|쓰시오|구하시오|서술하시오|적으시오|나타내시오|설명하시오|말하시오|그리시오|제시하시오|계산하시오)\s*\.?\s*$/.test(s)) { errors.push((sb.label || q.no) + "번 서답형 발문이 하오체(~하시오.)로 끝나지 않음"); stats.ending++; }
+            else if (!/시오\s*\.?\s*$/.test(s)) { errors.push((sb.label || q.no) + "번 서답형 발문이 하오체(~하시오.)로 끝나지 않음"); stats.ending++; }
           });
         }
         // 간접자료 없는 '다음 중'
@@ -2132,12 +2218,13 @@
         }
       }
       ansWarn.forEach(function (w) { warns.push(w); });
-      var val = "부정형 " + stats.neg + "/" + qs.length + "(" + trimNum(negRatio) + "%) · 발문 끝맺음 " + (stats.ending ? "오류 " + stats.ending + "건" : "정상") + " · 다음 중 " + stats.nextJung + "건 · 앞머리 반복 " + stats.sameHead + "문항 · 길이 비오름차순 " + stats.lenOrder + "문항" + (ansDist ? " · 정답 " + ansDist : "");
+      var val = "부정형 " + stats.neg + "/" + qs.length + "(" + trimNum(negRatio) + "%)" + (stats.ox ? " · O/X 표시형 " + stats.ox + "문항" : "") + " · 발문 끝맺음 " + (stats.ending ? "오류 " + stats.ending + "건" : "정상") + " · 다음 중 " + stats.nextJung + "건 · 앞머리 반복 " + stats.sameHead + "문항 · 길이 비오름차순 " + stats.lenOrder + "문항" + (ansDist ? " · 정답 " + ansDist : "");
       if (errors.length) return mkCheck("e_wording", label, "fail", val, errors.concat(warns).join(" · "),
         { short: "발문 끝맺음·부정형 비율·'다음 중' 사용 규칙을 고쳐 주세요.", tag: errors[0].length > 26 ? errors[0].slice(0, 26) + "…" : errors[0], guide: "발문·답지 규칙에서 " + errors.join(" / ") + "입니다. 선택형은 '~은?/~는?', 서답형은 '~하시오./~값을 구하시오.'로 끝내고, 부정형 질문은 20% 이내로 두며(굵게 강조 지양), 간접자료 없이 '다음 중'을 쓰지 않습니다. 서답형은 '<보기>에서 고르시오.' 대신 보기를 제시한 뒤 서술하게 합니다.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
       if (warns.length) return mkCheck("e_wording", label, "check", val, "주의 표시: " + warns.join(" · "),
         { short: warns[0], tag: warns[0].slice(0, 26), guide: "발문·답지 규칙에서 오류는 없으나 확인이 필요한 항목이 있습니다 — " + warns.join(", ") + ". 답지 앞머리 반복·답지 길이 배열·정답 번호 분포를 확인해 주세요.", source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
-      return mkCheck("e_wording", label, "pass", val, "부정형 비율(20% 이내)·발문 끝맺음·'다음 중' 사용·답지 규칙을 모두 충족합니다.",
+      var wordTail = stats.ox ? " O/X 표시형 서답형 " + stats.ox + "문항은 소문항 진술문을 발문 끝맺음·부정형 비율 점검에서 제외했습니다(주요 발문은 ~표시하시오. 확인)." : "";
+      return mkCheck("e_wording", label, "pass", val, "부정형 비율(20% 이내)·발문 끝맺음·'다음 중' 사용·답지 규칙을 모두 충족합니다." + wordTail,
         { source: "노션 고사원안 검토 확인사항 · 선택형·서답형 문항 규칙" });
     }
 
@@ -2171,12 +2258,26 @@
       // 소설·유명인 이름 등도 실명일 수 있어 "홍길동"만 별도
       if (/홍길동/.test(txt)) idWarn.push("가상 이름 '홍길동' 사용");
       idWarn = uniq(idWarn);
-      var val = "틀리기 쉬운 표현 " + hits.length + "건 · 실명 의심 " + idWarn.filter(function (x) { return /실명|가상/.test(x); }).length + " · 상표·학교명 " + idWarn.filter(function (x) { return /상표|학교/.test(x); }).length;
+      // 파일 속성(메타데이터)에 남은 사람 이름 — 본문에는 안 보이지만 파일을 배포하면 속성에 드러난다.
+      var metaNames = [];
+      var metaLabel = { lastsaveby: "마지막 저장자", creator: "작성자", author: "작성자" };
+      ((paper.doc && paper.doc.meta) || []).forEach(function (m) {
+        if (!/^(lastsaveby|creator|author)$/i.test(m.name)) return;
+        var v = clean(m.value);
+        if (!v || /^(text|한글|hancom|hwp|주례중학교|주례여자중학교|주례여중|주례중)$/i.test(v)) return;
+        var latinName = /^[A-Za-z]+(?:\s+[A-Za-z]+){1,2}$/.test(v);
+        var hangulName = /^[가-힣]{2,4}$/.test(v) && !/(학교|교사|출제|스튜디오|팀|과목|과학|국어|수학|영어|사회|역사|정보|체육|음악|미술)$/.test(v);
+        if (latinName || hangulName) metaNames.push((metaLabel[m.name] || m.name) + " '" + v + "'");
+      });
+      metaNames = uniq(metaNames);
+      var metaVal = metaNames.length ? " · 파일 속성 이름 " + metaNames.length + "건(본문 아님)" : "";
+      var metaNote = metaNames.length ? " 참고: 파일 속성(메타데이터)에 사람 이름이 남아 있습니다 — " + metaNames.join(", ") + " (본문 아님 · 파일을 배포할 때 속성에서 지우는 것을 권장합니다)." : "";
+      var val = "틀리기 쉬운 표현 " + hits.length + "건 · 실명 의심 " + idWarn.filter(function (x) { return /실명|가상/.test(x); }).length + " · 상표·학교명 " + idWarn.filter(function (x) { return /상표|학교/.test(x); }).length + metaVal;
       if (hits.length) return mkCheck("e_expr", label, "fail", val, hits.join(" · ") + (idWarn.length ? " · " + idWarn.join(" · ") : ""),
         { short: "틀리기 쉬운 표현을 아래 교정안으로 고쳐 주세요.", tag: "표현 " + hits.length + "건", guide: "틀리기 쉬운 표현이 발견되었습니다 — " + hits.join(" / ") + ". 교정안대로 고쳐 주세요." + (idWarn.length ? " 또한 " + idWarn.join(", ") + " — 일반 명칭으로 바꿔 주세요." : ""), source: "노션 고사원안 검토 확인사항 · 틀리기 쉬운 표현 사전" });
-      if (idWarn.length) return mkCheck("e_expr", label, "check", val, idWarn.join(" · "),
+      if (idWarn.length) return mkCheck("e_expr", label, "check", val, idWarn.join(" · ") + metaNote,
         { short: "학생 실명·특정 상표/회사/신문사 이름은 일반 명칭으로 바꿔 주세요.", tag: "실명·상표 확인", guide: "확인이 필요한 항목: " + idWarn.join(", ") + ". 학생 실명·특정 상표/회사/언론사 이름은 일반 명칭(예: ○○, A사)으로 바꿔 주세요.", source: "노션 고사원안 검토 확인사항 · 실명/상표 주의" });
-      return mkCheck("e_expr", label, "pass", val, "틀리기 쉬운 표현·실명·특정 상표/언론사 이름이 발견되지 않았습니다.",
+      return mkCheck("e_expr", label, "pass", val, "틀리기 쉬운 표현·실명·특정 상표/언론사 이름이 발견되지 않았습니다." + metaNote,
         { source: "노션 고사원안 검토 확인사항 · 틀리기 쉬운 표현 사전" });
     }
 
@@ -2185,7 +2286,7 @@
     var unknown = checks.filter(function (c) { return c.status === "check"; });
     var passed = checks.filter(function (c) { return c.ok; }).length;
     var status = failed.length ? "fail" : unknown.length ? "check" : "pass";
-    var summary = status === "pass" ? checks.length + "항목 모두 통과" : (failed.concat(unknown)).map(function (c) { return c.tag || c.label; }).join(" · ");
+    var summary = status === "pass" ? checks.length + "항목 모두 통과" : summaryTags(failed.concat(unknown));
     return {
       key: set.key, type: "exam", set: set, title: set.title, header: h,
       checks: checks, total: checks.length, passed: passed, failed: failed, unknown: unknown,

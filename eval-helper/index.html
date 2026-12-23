@@ -39,12 +39,9 @@
     <div class="card target-card">
       <div class="card-h"><h2>검토 기준</h2><span class="sub">학년도·학기를 고르면 올린 문서와 즉시 대조합니다</span></div>
       <div class="target-row">
-        <div class="field field--inline"><label>학년도</label>
-          <div class="seg" id="segTargetYear" role="group" aria-label="검토 기준 학년도">
-            <button type="button" data-v="2025">2025학년도</button>
-            <button type="button" data-v="2026">2026학년도</button>
-            <button type="button" data-v="2027" class="is-on acc">2027학년도</button>
-          </div>
+        <div class="field field--inline field--year"><label>학년도</label>
+          <div class="seg seg--years" id="segTargetYear" role="group" aria-label="검토 기준 학년도 (최근 연도 빠른 선택)"></div>
+          <div class="inp inp--sm year-all"><select id="targetYearAll" aria-label="전체 학년도 선택"></select></div>
         </div>
         <div class="field field--inline"><label>학기</label>
           <div class="seg" id="segTargetSem" role="group" aria-label="검토 기준 학기">
@@ -52,7 +49,7 @@
             <button type="button" data-v="2학기">2학기</button>
           </div>
         </div>
-        <span class="target-note" id="targetNote">기준: 2027학년도 1학기</span>
+        <span class="target-note" id="targetNote">기준: 2026학년도 1학기</span>
       </div>
     </div>
 
@@ -120,7 +117,7 @@
       <div class="manual" id="planManual" hidden>
         <p class="manual-note">표 모양이 달라 자동으로 못 찾은 값이 있거나, 판독값을 고치고 싶을 때 여기서 직접 넣으면 바로 다시 검사합니다.</p>
         <div class="m-grid">
-          <div class="field"><label for="pmYear">학년도</label><div class="inp inp--sm"><select id="pmYear"><option value="">표기 없음</option><option value="2025">2025학년도</option><option value="2026">2026학년도</option><option value="2027">2027학년도</option></select></div></div>
+          <div class="field"><label for="pmYear">학년도</label><div class="inp inp--sm"><select id="pmYear"></select></div></div>
           <div class="field"><label for="pmSemester">학기</label><div class="inp inp--sm"><select id="pmSemester"><option value="">표기 없음</option><option value="1학기">1학기</option><option value="2학기">2학기</option></select></div></div>
           <div class="field"><label for="pmGrade">학년</label><div class="inp inp--sm"><select id="pmGrade"><option value="">학년 미상</option><option value="1학년">1학년</option><option value="2학년">2학년</option><option value="3학년">3학년</option></select></div></div>
           <div class="field"><label for="pmSubject">과목</label><div class="inp inp--sm"><select id="pmSubject" aria-label="과목"></select></div></div>

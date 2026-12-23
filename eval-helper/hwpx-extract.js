@@ -145,6 +145,21 @@
     if (zip.file("Contents/header.xml")) {
       try { boldIds = boldCharIds(await zip.file("Contents/header.xml").async("string")); } catch (e) { boldIds = {}; }
     }
+    /* 파일 속성(메타데이터) — content.hpf의 creator·lastsaveby·제목 등. 본문에는 안 보이지만 파일을 배포하면 드러남. */
+    var meta = [];
+    if (zip.file("Contents/content.hpf")) {
+      try {
+        var hpf = await zip.file("Contents/content.hpf").async("string");
+        var reM = /<opf:meta\b([^>]*?)(?:\/>|>([\s\S]*?)<\/opf:meta>)/g, mm;
+        while ((mm = reM.exec(hpf))) {
+          var nmM = (mm[1] || "").match(/name="([^"]+)"/);
+          var valM = (mm[2] || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+          if (nmM && valM) meta.push({ name: nmM[1], value: valM });
+        }
+        var mt = hpf.match(/<opf:title>([\s\S]*?)<\/opf:title>/);
+        if (mt) meta.push({ name: "title", value: (mt[1] || "").replace(/<[^>]+>/g, "").trim() });
+      } catch (e) { meta = []; }
+    }
     var paragraphs = [], tables = [], lines = [], blocks = [], footers = [], headers = [];
     for (var si = 0; si < secNames.length; si++) {
       var xml = await zip.file(secNames[si]).async("string");
@@ -218,7 +233,7 @@
     // 주의: 최상위 수집에서 표 모델 index와 tables 배열 index를 맞춤
     tables.forEach(function (t, i) { t.index = i; });
     blocks.forEach(function (b) { if (b.type === "tbl") b.table = b.table; });
-    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds, footers: footers, headers: headers };
+    return { paragraphs: paragraphs, tables: tables, blocks: blocks, lines: lines, text: lines.join("\n"), boldIds: boldIds, footers: footers, headers: headers, meta: meta };
   }
 
   global.HWPXX = { load: load };
